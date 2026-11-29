@@ -2,35 +2,48 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
-import '../models/exercise.dart';
+import '../models/plan.dart';
+import '../models/workout.dart';
 import '../services/backend_connection.dart';
-import '../services/exercise_service.dart';
+import '../services/hisso_service.dart';
 import '../services/update_service.dart';
 import '../widgets/update_dialog.dart';
+import 'equipment_screen.dart';
+import 'history_screen.dart';
+import 'workout_screen.dart';
 
-/// Placeholder home screen for the initial scaffold: lists the exercises
-/// stored on the backend and lets you add one. The real workout flow
-/// (plate calculator, weight to log on Garmin, "go up" rule) replaces this.
+/// The next workout in the rotation, front and center, with every other
+/// workout below it. Workouts are mirrored from Garmin Connect by Claude
+/// (MCP server), so they're read-only here.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.httpClientOverride, this.checkForUpdates = true});
+  const HomeScreen({
+    super.key,
+    this.httpClientOverride,
+    this.checkForUpdates = true,
+    this.keepScreenOn = true,
+  });
 
-  /// Lets tests inject a fake HTTP client into [ExerciseService].
+  /// Lets tests inject a fake HTTP client into [HissoService].
   final http.Client? httpClientOverride;
 
   /// Tests turn this off so no real GitHub request is made.
   final bool checkForUpdates;
+
+  /// Passed to [WorkoutScreen]; tests turn it off (no wakelock plugin there).
+  final bool keepScreenOn;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late final ExerciseService _service = ExerciseService(
+  late final HissoService _service = HissoService(
     connection: context.read<BackendConnection>(),
     httpClient: widget.httpClientOverride,
   );
 
-  List<Exercise> _exercises = const [];
+  WorkoutPlan? _next;
+  List<Workout> _workouts = const [];
   bool _loading = true;
   String? _error;
 
@@ -60,10 +73,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _error = null;
     });
     try {
-      final exercises = await _service.listExercises();
+      final results = await Future.wait([_service.getNextPlan(), _service.listWorkouts()]);
       if (!mounted) return;
       setState(() {
-        _exercises = exercises;
+        _next = results[0] as WorkoutPlan?;
+        _workouts = results[1] as List<Workout>;
         _loading = false;
       });
     } catch (e) {
@@ -75,28 +89,18 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _addExercise() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => const _NewExerciseDialog(),
-    );
-    final trimmed = name?.trim() ?? '';
-    if (trimmed.isEmpty || !mounted) return;
+  Future<void> _open(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+    if (mounted) _load();
+  }
 
-    try {
-      await _service.addExercise(trimmed);
-      await _load();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
+  void _startWorkout(int workoutId) => _open(
+        WorkoutScreen(
+          service: _service,
+          workoutId: workoutId,
+          keepScreenOn: widget.keepScreenOn,
+        ),
       );
-    }
-  }
-
-  Future<void> _disconnect() async {
-    await context.read<BackendConnection>().disconnect();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -106,27 +110,29 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           PopupMenuButton<String>(
             onSelected: (value) {
-              if (value == 'disconnect') _disconnect();
+              switch (value) {
+                case 'equipment':
+                  _open(EquipmentScreen(service: _service));
+                case 'history':
+                  _open(HistoryScreen(service: _service));
+                case 'disconnect':
+                  context.read<BackendConnection>().disconnect();
+              }
             },
             itemBuilder: (context) => const [
+              PopupMenuItem(value: 'equipment', child: Text('Equipment')),
+              PopupMenuItem(value: 'history', child: Text('History')),
               PopupMenuItem(value: 'disconnect', child: Text('Disconnect')),
             ],
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _addExercise,
-        tooltip: 'Add exercise',
-        child: const Icon(Icons.add),
-      ),
-      body: _buildBody(),
+      body: _buildBody(context),
     );
   }
 
-  Widget _buildBody() {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
+  Widget _buildBody(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return Center(
         child: Padding(
@@ -142,61 +148,74 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-    if (_exercises.isEmpty) {
-      return const Center(child: Text('No exercises yet. Tap + to add one.'));
-    }
+    final next = _next;
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.builder(
-        itemCount: _exercises.length,
-        itemBuilder: (context, index) => ListTile(
-          leading: const Icon(Icons.fitness_center),
-          title: Text(_exercises[index].name),
-        ),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (next == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Text(
+                'No workouts yet.\nAsk Claude to copy your Garmin workouts into Hisso.',
+                textAlign: TextAlign.center,
+              ),
+            )
+          else
+            _NextWorkoutCard(plan: next, onStart: () => _startWorkout(next.workout.id)),
+          if (_workouts.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text('All workouts', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final w in _workouts)
+              Card(
+                child: ListTile(
+                  title: Text(w.name),
+                  subtitle: Text('${w.exercises.length} exercises'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _startWorkout(w.id),
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
 }
 
-/// Owns its own [TextEditingController] so it's disposed with the dialog's
-/// route - disposing it from the caller right after `showDialog` returns
-/// would happen while the dialog's exit animation is still using it.
-class _NewExerciseDialog extends StatefulWidget {
-  const _NewExerciseDialog();
+class _NextWorkoutCard extends StatelessWidget {
+  const _NextWorkoutCard({required this.plan, required this.onStart});
 
-  @override
-  State<_NewExerciseDialog> createState() => _NewExerciseDialogState();
-}
-
-class _NewExerciseDialogState extends State<_NewExerciseDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final WorkoutPlan plan;
+  final VoidCallback onStart;
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('New exercise'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: const InputDecoration(labelText: 'Name'),
-        onSubmitted: (value) => Navigator.pop(context, value),
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Next workout', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 4),
+            Text(plan.workout.name, style: theme.textTheme.headlineMedium),
+            const SizedBox(height: 8),
+            Text(plan.exercises.map((e) => e.exercise.name).join(' · ')),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: onStart,
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Start'),
+              ),
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _controller.text),
-          child: const Text('Add'),
-        ),
-      ],
     );
   }
 }

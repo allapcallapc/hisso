@@ -1,13 +1,72 @@
 /// The only place in this package that makes network calls - every
 /// operation here is a single HTTP request to the Hisso backend (a
 /// Cloudflare Worker, see ../backend/src/index.ts for the routes), the
-/// same REST API the Flutter app's ExerciseService talks to (see
-/// ../lib/services/exercise_service.dart, which this mirrors). This
-/// package never touches D1/Cloudflare directly.
+/// same REST API the Flutter app's HissoService talks to (see
+/// ../lib/services/hisso_service.dart). This package never touches
+/// D1/Cloudflare directly.
 
-export interface Exercise {
+export type EquipmentKind = 'barbell' | 'weights' | 'bodyweight';
+export type SetStatus = 'up' | 'keep' | 'down';
+
+export interface PlatePair {
+  weight: number;
+  pairs: number;
+}
+
+export interface EquipmentInput {
+  name: string;
+  kind: EquipmentKind;
+  barWeight?: number | null;
+  plates?: PlatePair[];
+  weights?: number[];
+}
+
+export interface Equipment extends Required<EquipmentInput> {
+  id: number;
+}
+
+export interface ExerciseInput {
+  name: string;
+  sets?: number;
+  targetReps?: string;
+  notes?: string;
+  rest?: string;
+  equipmentId?: number | null;
+  garminCount?: 1 | 2;
+  startWeight?: number | null;
+}
+
+export interface WorkoutInput {
+  name: string;
+  position?: number;
+  notes?: string;
+  exercises: ExerciseInput[];
+}
+
+export interface Workout {
   id: number;
   name: string;
+  position: number;
+  notes: string;
+  exercises: Array<Required<ExerciseInput> & { id: number; position: number }>;
+}
+
+export interface PastSession {
+  sessionId: number;
+  workoutName: string;
+  date: string;
+  sets: Array<{ setNumber: number; load: number; status: SetStatus }>;
+}
+
+export interface WorkoutPlan {
+  workout: Omit<Workout, 'exercises'>;
+  exercises: unknown[];
+}
+
+export interface LoggedExercise {
+  name: string;
+  lastDate: string;
+  sessions: number;
 }
 
 export class HissoApiError extends Error {
@@ -70,6 +129,19 @@ export class HissoClient {
     return `${fallback} (${response.status} from ${response.url}) body=${JSON.stringify(bodyText)}`;
   }
 
+  /** One request; parsed JSON on success, HissoApiError otherwise. */
+  private async request<T>(method: string, path: string, fallback: string, body?: unknown): Promise<T> {
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      method,
+      headers: this.headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new HissoApiError(await this.errorMessage(response, fallback), response.status);
+    }
+    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  }
+
   /** Verifies the URL/passphrase actually reach a Hisso backend. */
   async health(): Promise<boolean> {
     try {
@@ -80,25 +152,50 @@ export class HissoClient {
     }
   }
 
-  /** Every exercise, sorted by name. */
-  async listExercises(): Promise<Exercise[]> {
-    const response = await this.fetchImpl(`${this.baseUrl}/exercises`, { headers: this.headers });
-    if (!response.ok) {
-      throw new HissoApiError(await this.errorMessage(response, 'Could not load exercises.'), response.status);
-    }
-    return (await response.json()) as Exercise[];
+  listEquipment(): Promise<Equipment[]> {
+    return this.request('GET', '/equipment', 'Could not load equipment.');
   }
 
-  /** Adds an exercise and returns it with its new id. */
-  async addExercise(name: string): Promise<Exercise> {
-    const response = await this.fetchImpl(`${this.baseUrl}/exercises`, {
-      method: 'POST',
-      headers: this.headers,
-      body: JSON.stringify({ name }),
-    });
-    if (!response.ok) {
-      throw new HissoApiError(await this.errorMessage(response, 'Could not add the exercise.'), response.status);
-    }
-    return (await response.json()) as Exercise;
+  /** Creates the equipment, or replaces it when `id` is given. */
+  saveEquipment(input: EquipmentInput, id?: number): Promise<Equipment> {
+    return id === undefined
+      ? this.request('POST', '/equipment', 'Could not add the equipment.', input)
+      : this.request('PUT', `/equipment/${id}`, 'Could not update the equipment.', input);
+  }
+
+  deleteEquipment(id: number): Promise<void> {
+    return this.request('DELETE', `/equipment/${id}`, 'Could not delete the equipment.');
+  }
+
+  listWorkouts(): Promise<Workout[]> {
+    return this.request('GET', '/workouts', 'Could not load workouts.');
+  }
+
+  /** Creates the workout, or replaces it (exercises included) when `id` is given. */
+  saveWorkout(input: WorkoutInput, id?: number): Promise<Workout> {
+    return id === undefined
+      ? this.request('POST', '/workouts', 'Could not add the workout.', input)
+      : this.request('PUT', `/workouts/${id}`, 'Could not update the workout.', input);
+  }
+
+  deleteWorkout(id: number): Promise<void> {
+    return this.request('DELETE', `/workouts/${id}`, 'Could not delete the workout.');
+  }
+
+  /** A workout's plan (suggested weights), or the next one in the rotation. */
+  getPlan(workoutId?: number): Promise<WorkoutPlan> {
+    return workoutId === undefined
+      ? this.request('GET', '/plan/next', 'Could not load the next workout.')
+      : this.request('GET', `/workouts/${workoutId}/plan`, 'Could not load the workout plan.');
+  }
+
+  listLoggedExercises(): Promise<LoggedExercise[]> {
+    return this.request('GET', '/history/exercises', 'Could not load history.');
+  }
+
+  getHistory(exercise: string, limit?: number): Promise<PastSession[]> {
+    const params = new URLSearchParams({ exercise });
+    if (limit !== undefined) params.set('limit', String(limit));
+    return this.request('GET', `/history?${params}`, 'Could not load history.');
   }
 }

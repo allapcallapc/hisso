@@ -2,13 +2,13 @@
 
 An [MCP](https://modelcontextprotocol.io) server that exposes the Hisso
 backend (see `../backend/README.md`) as tools for an LLM client (Claude
-Desktop, Claude Code, etc.) - "list my exercises", "add Romanian
-deadlift", and so on.
+Desktop, Claude Code, etc.) - "copy this Garmin workout into Hisso",
+"how has my squat progressed?", and so on.
 
 It's a Cloudflare Worker, same as `../backend/` - deployed once, reachable
 by URL, no local process to keep running. Like the Flutter app, it only
 ever speaks HTTP to the backend Worker (`src/client.ts` mirrors
-`../lib/services/exercise_service.dart`) - it has no direct D1/Cloudflare
+`../lib/services/hisso_service.dart`) - it has no direct D1/Cloudflare
 access of its own.
 
 ## Auth
@@ -98,8 +98,17 @@ itself is reachable, same check the connect screen and backend both use.
 
 | Tool | Backend route | Notes |
 | --- | --- | --- |
-| `list_exercises` | `GET /exercises` | Every exercise, sorted by name. |
-| `add_exercise` | `POST /exercises` | Returns the new exercise with its id. |
+| `list_equipment` | `GET /equipment` | |
+| `save_equipment` | `POST /equipment`, `PUT /equipment/:id` | Creates, or replaces when `id` is given. |
+| `delete_equipment` | `DELETE /equipment/:id` | Exercises keep existing, without equipment. |
+| `list_workouts` | `GET /workouts` | Rotation order. |
+| `save_workout` | `POST /workouts`, `PUT /workouts/:id` | Copies a Garmin workout in; replacing keeps history. |
+| `delete_workout` | `DELETE /workouts/:id` | History is kept. |
+| `get_workout_plan` | `GET /workouts/:id/plan`, `GET /plan/next` | Suggested loads; the next workout without an id. |
+| `list_logged_exercises` | `GET /history/exercises` | |
+| `get_exercise_history` | `GET /history?exercise=` | Newest first. |
+
+Logging sets stays in the app: it happens mid-workout, on the phone.
 
 ## Local development
 

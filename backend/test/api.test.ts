@@ -39,9 +39,40 @@ function authHeaders(): Record<string, string> {
   };
 }
 
-interface ExerciseJson {
+interface Equipment {
   id: number;
   name: string;
+  kind: string;
+  barWeight: number | null;
+  plates: { weight: number; pairs: number }[];
+  weights: number[];
+}
+
+interface Workout {
+  id: number;
+  name: string;
+  position: number;
+  exercises: { id: number; name: string; equipmentId: number | null; garminCount: number }[];
+}
+
+interface Plan {
+  workout: { id: number; name: string };
+  exercises: {
+    name: string;
+    loads: number[];
+    suggestion: { load: number; garmin: number; build: { bar: number; perSide: number[] } | null } | null;
+    last: { sets: { setNumber: number; load: number; status: string }[] } | null;
+  }[];
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: authHeaders(),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, data: (text ? JSON.parse(text) : null) as T };
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -137,54 +168,186 @@ describe("auth", () => {
   test("accepts the right passphrase", async () => {
     const res = await fetch(`${BASE_URL}/health`, { headers: authHeaders() });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await json<{ ok: boolean }>(res)).toEqual({ ok: true });
   });
 });
 
-describe("exercises", () => {
-  test("adds and lists exercises, sorted by name", async () => {
-    for (const name of ["Squat", "bench press"]) {
-      const res = await fetch(`${BASE_URL}/exercises`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ name: `  ${name}  ` }),
-      });
-      expect(res.status).toBe(201);
-      const created = await json<ExerciseJson>(res);
-      expect(created.name).toBe(name);
-      expect(typeof created.id).toBe("number");
+describe("equipment", () => {
+  test("creates, lists, updates and deletes", async () => {
+    const created = await call<Equipment>("POST", "/equipment", {
+      name: "Test bar",
+      kind: "barbell",
+      barWeight: 28,
+      plates: [{ weight: 25, pairs: 1 }],
+    });
+    expect(created.status).toBe(201);
+    expect(created.data).toMatchObject({ name: "Test bar", kind: "barbell", barWeight: 28, weights: [] });
+
+    const list = await call<Equipment[]>("GET", "/equipment");
+    expect(list.data.map((e) => e.name)).toContain("Test bar");
+
+    const updated = await call<Equipment>("PUT", `/equipment/${created.data.id}`, {
+      name: "Test bar",
+      kind: "barbell",
+      barWeight: 45,
+      plates: [{ weight: 10, pairs: 2 }],
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.barWeight).toBe(45);
+
+    expect((await call("DELETE", `/equipment/${created.data.id}`)).status).toBe(204);
+    expect((await call("DELETE", `/equipment/${created.data.id}`)).status).toBe(404);
+  });
+
+  test("weights are deduplicated and sorted", async () => {
+    const created = await call<Equipment>("POST", "/equipment", {
+      name: "Test dumbbells",
+      kind: "weights",
+      weights: [30, 5, 5, 12],
+    });
+    expect(created.data.weights).toEqual([5, 12, 30]);
+  });
+
+  test("rejects bad input and duplicate names", async () => {
+    expect((await call("POST", "/equipment", { name: "X", kind: "kettle" })).status).toBe(400);
+    expect((await call("POST", "/equipment", { name: "X", kind: "weights", weights: [] })).status).toBe(400);
+    expect(
+      (await call("POST", "/equipment", { name: "X", kind: "barbell", barWeight: 20, plates: [{ weight: 10, pairs: 0 }] }))
+        .status,
+    ).toBe(400);
+    await call("POST", "/equipment", { name: "Dup", kind: "bodyweight" });
+    expect((await call("POST", "/equipment", { name: "Dup", kind: "bodyweight" })).status).toBe(409);
+  });
+});
+
+describe("workouts, sessions and plans", () => {
+  let barId: number;
+  let dumbbellsId: number;
+  let workout: Workout;
+
+  beforeAll(async () => {
+    barId = (
+      await call<Equipment>("POST", "/equipment", {
+        name: "Plan bar",
+        kind: "barbell",
+        barWeight: 28,
+        plates: [
+          { weight: 25, pairs: 1 },
+          { weight: 5, pairs: 1 },
+        ],
+      })
+    ).data.id;
+    dumbbellsId = (
+      await call<Equipment>("POST", "/equipment", { name: "Plan dumbbells", kind: "weights", weights: [10, 12, 30] })
+    ).data.id;
+  });
+
+  test("creates a workout with its exercises in order", async () => {
+    const res = await call<Workout>("POST", "/workouts", {
+      name: "Plan A",
+      position: 1,
+      exercises: [
+        { name: "Squat", sets: 2, targetReps: "8-12", equipmentId: barId, startWeight: 80 },
+        { name: "Curl", sets: 2, targetReps: "10", equipmentId: dumbbellsId, garminCount: 2, startWeight: 12 },
+        { name: "Plank", sets: 1, targetReps: "60s" },
+      ],
+    });
+    expect(res.status).toBe(201);
+    expect(res.data.exercises.map((e) => e.name)).toEqual(["Squat", "Curl", "Plank"]);
+    workout = res.data;
+  });
+
+  test("rejects an unknown equipment id and a duplicate name", async () => {
+    expect(
+      (await call("POST", "/workouts", { name: "Bad", exercises: [{ name: "X", equipmentId: 999999 }] })).status,
+    ).toBe(400);
+    expect((await call("POST", "/workouts", { name: "Plan A", exercises: [] })).status).toBe(409);
+    expect((await call("GET", "/workouts/999999")).status).toBe(404);
+  });
+
+  test("the first plan uses start weights, snapped and built", async () => {
+    const plan = await call<Plan>("GET", `/workouts/${workout.id}/plan`);
+    expect(plan.status).toBe(200);
+    const [squat, curl, plank] = plan.data.exercises;
+    expect(squat.suggestion).toEqual({ load: 78, garmin: 78, build: { bar: 28, perSide: [25] } });
+    expect(curl.suggestion).toEqual({ load: 12, garmin: 24, build: null });
+    expect(plank.suggestion).toBeNull();
+    expect(squat.last).toBeNull();
+  });
+
+  test("logging sets drives the next suggestion", async () => {
+    const session = await call<{ id: number; workoutName: string }>("POST", "/sessions", { workoutId: workout.id });
+    expect(session.status).toBe(201);
+    expect(session.data.workoutName).toBe("Plan A");
+    const sid = session.data.id;
+
+    for (const setNumber of [1, 2]) {
+      const res = await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Squat", setNumber, load: 78, status: "up" });
+      expect(res.status).toBe(200);
     }
+    // A mis-tap fixed by logging the same set again.
+    await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Curl", setNumber: 1, load: 12, status: "down" });
+    await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Curl", setNumber: 1, load: 12, status: "keep" });
 
-    const res = await fetch(`${BASE_URL}/exercises`, { headers: authHeaders() });
+    // The session in progress is left out of "last time"...
+    const during = await call<Plan>("GET", `/workouts/${workout.id}/plan?session=${sid}`);
+    expect(during.data.exercises[0].last).toBeNull();
+
+    // ...and counts once it's history.
+    const plan = await call<Plan>("GET", `/workouts/${workout.id}/plan`);
+    const [squat, curl] = plan.data.exercises;
+    expect(squat.last?.sets.map((s) => s.status)).toEqual(["up", "up"]);
+    expect(squat.suggestion?.load).toBe(88); // 25 + 5 per side
+    expect(curl.last?.sets).toEqual([{ setNumber: 1, load: 12, status: "keep" }]);
+    expect(curl.suggestion).toMatchObject({ load: 12, garmin: 24 });
+  });
+
+  test("rejects a bad set and an unknown session", async () => {
+    expect((await call("PUT", "/sessions/999999/sets", { exerciseName: "Squat", setNumber: 1, load: 10, status: "up" })).status).toBe(404);
+    expect((await call("PUT", "/sessions/1/sets", { exerciseName: "Squat", setNumber: 1, load: 10, status: "maybe" })).status).toBe(400);
+    expect((await call("POST", "/sessions", { workoutId: 999999 })).status).toBe(404);
+  });
+
+  test("deletes a logged set", async () => {
+    const sid = (await call<{ id: number }>("POST", "/sessions", { workoutId: workout.id })).data.id;
+    await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Plank", setNumber: 1, load: 0, status: "keep" });
+    expect((await call("DELETE", `/sessions/${sid}/sets?exercise=Plank&set=1`)).status).toBe(204);
+    expect((await call("DELETE", `/sessions/${sid}/sets?exercise=Plank&set=1`)).status).toBe(404);
+  });
+
+  test("the next plan follows the rotation after the last logged workout", async () => {
+    const b = await call<Workout>("POST", "/workouts", { name: "Plan B", position: 2, exercises: [] });
+    const next = await call<Plan>("GET", "/plan/next");
+    expect(next.status).toBe(200);
+    // Plan A (position 1) has logged sets, so Plan B comes next.
+    expect(next.data.workout.id).toBe(b.data.id);
+  });
+
+  test("replacing a workout keeps history (keyed by exercise name)", async () => {
+    const res = await call<Workout>("PUT", `/workouts/${workout.id}`, {
+      name: "Plan A",
+      position: 1,
+      exercises: [{ name: "Squat", sets: 3, equipmentId: barId }],
+    });
     expect(res.status).toBe(200);
-    const names = (await json<ExerciseJson[]>(res)).map((e) => e.name);
-    expect(names).toEqual(["bench press", "Squat"]);
+    expect(res.data.exercises).toHaveLength(1);
+    const plan = await call<Plan>("GET", `/workouts/${workout.id}/plan`);
+    expect(plan.data.exercises[0].suggestion?.load).toBe(88);
   });
 
-  test("rejects an empty name", async () => {
-    const res = await fetch(`${BASE_URL}/exercises`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ name: "   " }),
-    });
-    expect(res.status).toBe(400);
+  test("history lists sessions per exercise, newest first", async () => {
+    const names = await call<{ name: string; sessions: number }[]>("GET", "/history/exercises");
+    expect(names.data.find((n) => n.name === "Squat")?.sessions).toBe(1);
+    const history = await call<{ workoutName: string; sets: unknown[] }[]>("GET", "/history?exercise=squat");
+    expect(history.data).toHaveLength(1);
+    expect(history.data[0]).toMatchObject({ workoutName: "Plan A" });
+    expect(history.data[0].sets).toHaveLength(2);
+    expect((await call("GET", "/history")).status).toBe(400);
   });
 
-  test("rejects a name that is too long", async () => {
-    const res = await fetch(`${BASE_URL}/exercises`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ name: "x".repeat(101) }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  test("rejects a body that isn't JSON", async () => {
-    const res = await fetch(`${BASE_URL}/exercises`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: "not json",
-    });
-    expect(res.status).toBe(400);
+  test("deleting a workout keeps its sessions' history", async () => {
+    expect((await call("DELETE", `/workouts/${workout.id}`)).status).toBe(204);
+    const history = await call<unknown[]>("GET", "/history?exercise=Squat");
+    expect(history.data).toHaveLength(1);
   });
 });

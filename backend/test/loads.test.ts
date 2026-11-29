@@ -1,0 +1,113 @@
+import { describe, expect, test } from "vitest";
+
+import {
+  barbellLoads,
+  buildBarbell,
+  garminWeight,
+  loadsFor,
+  nextLoad,
+  sessionStatus,
+  snap,
+  type Equipment,
+} from "../src/loads";
+
+const plates = [
+  { weight: 25, pairs: 1 },
+  { weight: 10, pairs: 2 },
+  { weight: 5, pairs: 1 },
+  { weight: 2.5, pairs: 1 },
+];
+
+const barbell: Equipment = {
+  id: 1,
+  name: "Bar",
+  kind: "barbell",
+  barWeight: 28,
+  plates,
+  weights: [],
+};
+
+const dumbbells: Equipment = {
+  id: 2,
+  name: "Dumbbells",
+  kind: "weights",
+  barWeight: null,
+  plates: [],
+  weights: [12, 2, 30, 5, 3, 8, 10, 5],
+};
+
+describe("barbell", () => {
+  test("lists every total from the plate pairs, bar included", () => {
+    const loads = barbellLoads(28, plates);
+    expect(loads[0]).toBe(28);
+    expect(loads).toContain(33); // 2.5 per side
+    expect(loads.at(-1)).toBe(28 + 2 * 52.5);
+    expect(new Set(loads).size).toBe(loads.length);
+  });
+
+  test("builds a total with the fewest plates, heaviest first", () => {
+    expect(buildBarbell(78, 28, plates)).toEqual({ bar: 28, perSide: [25] });
+    expect(buildBarbell(83, 28, plates)).toEqual({ bar: 28, perSide: [25, 2.5] });
+    expect(buildBarbell(28, 28, plates)).toEqual({ bar: 28, perSide: [] });
+  });
+
+  test("returns null for a total it can't build", () => {
+    expect(buildBarbell(29, 28, plates)).toBeNull();
+    expect(buildBarbell(20, 28, plates)).toBeNull();
+    expect(buildBarbell(500, 28, plates)).toBeNull();
+  });
+});
+
+describe("loadsFor", () => {
+  test("weights are deduplicated and sorted", () => {
+    expect(loadsFor(dumbbells)).toEqual([2, 3, 5, 8, 10, 12, 30]);
+  });
+
+  test("bodyweight and missing equipment have no loads", () => {
+    expect(loadsFor(null)).toEqual([]);
+    expect(loadsFor({ ...barbell, kind: "bodyweight" })).toEqual([]);
+  });
+});
+
+describe("progression", () => {
+  const loads = [2, 3, 5, 8, 10, 12, 30];
+
+  test("session status: all up -> up, any down -> down, else keep", () => {
+    expect(sessionStatus(["up", "up", "up"])).toBe("up");
+    expect(sessionStatus(["up", "keep", "up"])).toBe("keep");
+    expect(sessionStatus(["up", "down"])).toBe("down");
+    expect(sessionStatus([])).toBe("keep");
+  });
+
+  test("next load moves one available step", () => {
+    expect(nextLoad(loads, 10, "up")).toBe(12);
+    expect(nextLoad(loads, 12, "up")).toBe(30);
+    expect(nextLoad(loads, 10, "down")).toBe(8);
+    expect(nextLoad(loads, 10, "keep")).toBe(10);
+  });
+
+  test("stays put at either end of the range", () => {
+    expect(nextLoad(loads, 30, "up")).toBe(30);
+    expect(nextLoad(loads, 2, "down")).toBe(2);
+  });
+
+  test("snaps a load the equipment can no longer build", () => {
+    expect(snap(loads, 9)).toBe(8);
+    expect(nextLoad(loads, 9, "up")).toBe(10);
+  });
+
+  test("no equipment keeps the last load as-is", () => {
+    expect(nextLoad([], 42, "up")).toBe(42);
+  });
+});
+
+describe("garminWeight", () => {
+  test("dumbbells multiply by how many count on the Garmin", () => {
+    expect(garminWeight(dumbbells, 30, 2)).toBe(60);
+    expect(garminWeight(dumbbells, 30, 1)).toBe(30);
+  });
+
+  test("a barbell load is already the total", () => {
+    expect(garminWeight(barbell, 116, 2)).toBe(116);
+  });
+});

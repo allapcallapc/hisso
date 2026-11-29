@@ -26,11 +26,11 @@ A PR title without one of these prefixes won't be picked up by release-please at
 The Flutter app (`lib/`) only ever speaks HTTP to a small backend-for-frontend
 (`backend/`: a Cloudflare Worker running Hono, backed by D1/SQLite) - it has
 no Supabase/Postgres/D1 client embedded in it, and no direct database
-credentials. `lib/services/exercise_service.dart` is the *only* place that
+credentials. `lib/services/hisso_service.dart` is the *only* place that
 makes network calls, and every one of them is a REST request to the Worker
-(`GET/POST/PATCH/DELETE`, see `backend/src/index.ts` for the routes). This
+(`GET/POST/PUT/DELETE`, see `backend/src/index.ts` for the routes). This
 means the storage layer can change again later (D1 -> something else)
-without the app changing at all beyond `ExerciseService`.
+without the app changing at all beyond `HissoService`.
 
 ### Auth model
 
@@ -87,7 +87,7 @@ LLM client, deployed as its own Cloudflare Worker (reachable by URL, no
 local process to run) - a third Worker alongside `hisso-api`'s
 staging/production, with its own `wrangler.toml`/deploy workflow. It's a
 peer of the Flutter app, not a shortcut around it: like
-`lib/services/exercise_service.dart`, `mcp-server/src/client.ts` only ever
+`lib/services/hisso_service.dart`, `mcp-server/src/client.ts` only ever
 speaks the Worker's REST API (no direct D1 access), so a new capability
 here means a new/changed Worker route (see the CLAUDE.md rule below) plus
 a matching client method and tool - not a separate data path.
@@ -100,12 +100,35 @@ single plain statement over reaching for D1's `.batch()` transaction unless
 the operation genuinely needs several statements to succeed or fail
 together.
 
-## Current state: scaffold only
+## The domain: what Hisso does
 
-The app, backend and MCP server only manage a flat list of exercises
-(`GET/POST /exercises`) - enough to prove the wiring end to end. The real
-workout features (plate calculator, the weight to log on Garmin, the
-double-progression "go up" rule, history per exercise) are still to come.
+Requirements: the "Hisso - Requirements" doc. In short: Garmin Connect
+stays the source of truth for workouts; Hisso mirrors them (Claude copies
+them in through the MCP server - the app shows them read-only), knows the
+user's equipment, and during a workout shows the number to type on the
+Garmin and how to build it.
+
+- **Equipment** (`equipment`): `barbell` (bar weight + plate *pairs*),
+  `weights` (every weight for ONE implement, e.g. one dumbbell) or
+  `bodyweight`. Suggestions only ever use loads the equipment can build.
+- **Load vs Garmin number**: a set's `load` is the barbell total (bar
+  included) or one implement's weight. The Garmin number is the load, times
+  `garminCount` (1 or 2, per exercise) for `weights` equipment.
+- **Progression** (`backend/src/loads.ts` + `plan.ts`, both pure and unit
+  tested): each set is logged with a status `up`/`keep`/`down`. Next time:
+  every set `up` -> the next buildable load above the last set's load; any
+  `down` -> the next one below; otherwise the same. The smallest step the
+  equipment allows, always.
+- **History is keyed by exercise *name*** (`set_logs.exercise_name`,
+  matched case-insensitively), not by workout-exercise row, so replacing a
+  workout (`PUT /workouts/:id`, which rewrites its exercises) never loses
+  history. "Last time" prefers a session of the same workout (same lift,
+  different rep targets), then any workout.
+- **Rotation**: `GET /plan/next` = the workout after the last one that got
+  sets logged, in `position` order.
+- The barbell plate breakdown exists twice on purpose: `backend/src/loads.ts`
+  (suggestions) and `lib/utils/loads.dart` (the set sheet, for loads stepped
+  to on the phone). Keep them in step.
 
 ## CI setup still to do on a fresh clone of this repo
 
