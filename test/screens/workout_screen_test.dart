@@ -116,6 +116,10 @@ void main() {
   });
 
   testWidgets('a bodyweight exercise can log added weight for the next set', (tester) async {
+    // A phone-height screen so the third exercise's set chips are tappable.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pumpWorkout(tester);
 
     // Set 1 at bodyweight.
