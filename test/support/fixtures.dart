@@ -69,6 +69,22 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A'}) => {
           'suggestion': {'load': 12, 'garmin': 24, 'build': null},
           'last': null,
         },
+        {
+          'id': 12,
+          'position': 2,
+          'name': 'Air Squat',
+          'sets': 2,
+          'targetReps': '10-15',
+          'notes': '',
+          'rest': '',
+          'equipmentId': 3,
+          'garminCount': 1,
+          'startWeight': null,
+          'equipment': {'id': 3, 'name': 'Steps', 'kind': 'bodyweight', 'barWeight': null, 'plates': <Object>[], 'weights': <num>[]},
+          'loads': <num>[],
+          'suggestion': null,
+          'last': null,
+        },
       ],
     };
 

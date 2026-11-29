@@ -47,8 +47,9 @@ void main() {
       describeSets(const [
         LoggedSet(setNumber: 1, load: 78, status: SetStatus.up),
         LoggedSet(setNumber: 2, load: 82.5, status: SetStatus.down),
+        LoggedSet(setNumber: 3, load: 0, status: SetStatus.keep),
       ]),
-      '78 ↑ · 82.5 ↓',
+      '78 ↑ · 82.5 ↓ · BW =',
     );
   });
 

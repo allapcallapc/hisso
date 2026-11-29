@@ -46,6 +46,9 @@ String formatDate(String backendTimestamp) {
   return '${local.year}-${two(local.month)}-${two(local.day)}';
 }
 
+/// A logged load for display: 0 means bodyweight only ("BW").
+String formatLoad(double load) => load == 0 ? 'BW' : formatWeight(load);
+
 /// "78 ↑ · 78 ↑ · 83 =" - a session's sets at a glance.
 String describeSets(List<LoggedSet> sets) =>
-    sets.map((s) => '${formatWeight(s.load)} ${s.status.symbol}').join(' · ');
+    sets.map((s) => '${formatLoad(s.load)} ${s.status.symbol}').join(' · ');

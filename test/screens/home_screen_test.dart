@@ -51,7 +51,7 @@ void main() {
     expect(find.text('Next workout'), findsOneWidget);
     expect(find.text('Upper B'), findsNWidgets(2));
     expect(find.text('Upper A'), findsOneWidget);
-    expect(find.text('Squat · Curl'), findsOneWidget);
+    expect(find.text('Squat · Curl · Air Squat'), findsOneWidget);
   });
 
   testWidgets('explains what to do when there are no workouts', (tester) async {
