@@ -308,6 +308,20 @@ describe("workouts, sessions and plans", () => {
     expect((await call("POST", "/sessions", { workoutId: 999999 })).status).toBe(404);
   });
 
+  test("opening the same workout again resumes its session with the sets logged so far", async () => {
+    const again = await call<{ id: number; sets: { exerciseName: string; setNumber: number }[] }>(
+      "POST",
+      "/sessions",
+      { workoutId: workout.id },
+    );
+    expect(again.status).toBe(200);
+    expect(again.data.sets.map((s) => `${s.exerciseName} ${s.setNumber}`)).toEqual([
+      "Curl 1",
+      "Squat 1",
+      "Squat 2",
+    ]);
+  });
+
   test("deletes a logged set", async () => {
     const sid = (await call<{ id: number }>("POST", "/sessions", { workoutId: workout.id })).data.id;
     await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Plank", setNumber: 1, load: 0, status: "keep" });

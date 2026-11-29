@@ -111,8 +111,12 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Top weight per session (lb)',
+                              Text('Heaviest set per session (lb)',
                                   style: Theme.of(context).textTheme.labelLarge),
+                              Text(
+                                'Bar total, or one dumbbell - not the Garmin number for exercises logged with both.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                               const SizedBox(height: 12),
                               SizedBox(
                                 height: 140,

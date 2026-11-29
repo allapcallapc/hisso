@@ -59,6 +59,20 @@ void main() {
     expect(route(requests.single), 'GET /workouts/1/plan?session=9');
   });
 
+  test('startSession returns the sets already logged in a resumed session', () async {
+    final service = serviceWith((_) => http.Response(
+        jsonEncode({
+          'id': 4,
+          'sets': [
+            {'exerciseName': 'Squat', 'setNumber': 2, 'load': 78, 'status': 'keep'},
+          ],
+        }),
+        200));
+    final started = await service.startSession(1);
+    expect(started.id, 4);
+    expect(started.logged['Squat']?[2]?.load, 78);
+  });
+
   test('getNextPlan is null when there are no workouts', () async {
     final service = serviceWith((_) => http.Response(jsonEncode({'error': 'No workouts yet.'}), 404));
     expect(await service.getNextPlan(), isNull);
@@ -79,7 +93,7 @@ void main() {
           'PUT' => http.Response(jsonEncode({'setNumber': 1, 'load': 78, 'status': 'up'}), 200),
           _ => http.Response('', 204),
         });
-    expect(await service.startSession(1), 7);
+    expect((await service.startSession(1)).id, 7);
     final set = await service.logSet(
         sessionId: 7, exerciseName: 'Squat', setNumber: 1, load: 78, status: SetStatus.up);
     expect(set.status, SetStatus.up);

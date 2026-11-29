@@ -251,18 +251,53 @@ app.get("/plan/next", async (c) => {
 
 // ----------------------------------------------------------------- sessions
 
+/**
+ * Opening the same workout again within this many hours resumes its
+ * session instead of starting a new one - so leaving the app mid-workout
+ * neither loses the sets already logged nor turns the half-done session
+ * into "last time".
+ */
+const RESUME_HOURS = 4;
+
+const SESSION_COLUMNS =
+  "id, workout_id as workoutId, workout_name as workoutName, started_at as startedAt" as const;
+
+// Starts a session, or resumes a recent one of the same workout (200
+// instead of 201). Either way the answer carries the sets logged so far.
 app.post("/sessions", async (c) => {
   const b = (await body(c)) as { workoutId?: unknown } | null;
   const workoutId = typeof b?.workoutId === "number" ? b.workoutId : null;
   if (workoutId === null) return c.json({ error: "workoutId is required." }, 400);
-  const row = await c.env.DB.prepare(
-    `insert into sessions (workout_id, workout_name)
-     select id, name from workouts where id = ?
-     returning id, workout_id as workoutId, workout_name as workoutName, started_at as startedAt`,
-  )
-    .bind(workoutId)
-    .first();
-  return row ? c.json(row, 201) : c.json({ error: "Workout not found." }, 404);
+  const db = c.env.DB;
+  let status: 200 | 201 = 200;
+  let session = await db
+    .prepare(
+      `select ${SESSION_COLUMNS} from sessions
+       where workout_id = ? and started_at > datetime('now', ?)
+       order by started_at desc, id desc limit 1`,
+    )
+    .bind(workoutId, `-${RESUME_HOURS} hours`)
+    .first<{ id: number }>();
+  if (!session) {
+    status = 201;
+    session = await db
+      .prepare(
+        `insert into sessions (workout_id, workout_name)
+         select id, name from workouts where id = ?
+         returning ${SESSION_COLUMNS}`,
+      )
+      .bind(workoutId)
+      .first<{ id: number }>();
+  }
+  if (!session) return c.json({ error: "Workout not found." }, 404);
+  const { results: sets } = await db
+    .prepare(
+      `select exercise_name as exerciseName, set_number as setNumber, load, status
+       from set_logs where session_id = ? order by exercise_name, set_number`,
+    )
+    .bind(session.id)
+    .all();
+  return c.json({ ...session, sets }, status);
 });
 
 // Logging the same set again overwrites it (fix a mis-tap).

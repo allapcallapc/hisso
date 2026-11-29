@@ -67,6 +67,11 @@ describe("planExercise", () => {
     expect(planned.suggestion?.build).toEqual({ bar: 28, perSide: [25, 5] });
   });
 
+  test("a session cut short doesn't count as ready to go up", () => {
+    const planned = planExercise(exercise, bar, session([1, 78, "up"]));
+    expect(planned.suggestion?.load).toBe(78);
+  });
+
   test("any 'down' moves one step lower; the last set's load is the base", () => {
     const planned = planExercise(exercise, bar, session([1, 78, "keep"], [2, 88, "down"]));
     expect(planned.suggestion?.load).toBe(78);
@@ -74,7 +79,7 @@ describe("planExercise", () => {
 
   test("dumbbells: Garmin number counts both when garminCount is 2", () => {
     const planned = planExercise(
-      { ...exercise, equipmentId: 2, garminCount: 2 },
+      { ...exercise, sets: 2, equipmentId: 2, garminCount: 2 },
       dumbbells,
       session([1, 12, "up"], [2, 12, "up"]),
     );

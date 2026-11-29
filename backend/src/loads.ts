@@ -110,13 +110,16 @@ export function snap(loads: number[], target: number): number {
 }
 
 /**
- * One status for a whole session of an exercise: every set "up" means go
- * up; any set "down" means go down; anything else keeps the weight.
+ * One status for a whole session of an exercise: any set "down" means go
+ * down; going up needs EVERY planned set logged "up" (`plannedSets`), so a
+ * session cut short - one set logged "up" out of three - never counts as
+ * ready to go up. Anything else keeps the weight.
  */
-export function sessionStatus(statuses: SetStatus[]): SetStatus {
+export function sessionStatus(statuses: SetStatus[], plannedSets = statuses.length): SetStatus {
   if (statuses.length === 0) return "keep";
   if (statuses.some((s) => s === "down")) return "down";
-  if (statuses.every((s) => s === "up")) return "up";
+  const ups = statuses.filter((s) => s === "up").length;
+  if (ups === statuses.length && ups >= plannedSets) return "up";
   return "keep";
 }
 

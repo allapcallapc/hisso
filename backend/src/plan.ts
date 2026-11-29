@@ -19,7 +19,10 @@ function suggestLoad(
 ): number | null {
   if (last && last.sets.length > 0) {
     const lastSet = last.sets.reduce((a, b) => (b.setNumber > a.setNumber ? b : a));
-    const status = sessionStatus(last.sets.map((s) => s.status));
+    const status = sessionStatus(
+      last.sets.map((s) => s.status),
+      exercise.sets,
+    );
     return nextLoad(loads, lastSet.load, status);
   }
   if (exercise.startWeight != null) {

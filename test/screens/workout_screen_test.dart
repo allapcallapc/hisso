@@ -20,7 +20,7 @@ void main() {
     requests = [];
   });
 
-  Future<void> pumpWorkout(WidgetTester tester) async {
+  Future<void> pumpWorkout(WidgetTester tester, {List<Map<String, Object>> resumedSets = const []}) async {
     final connection = BackendConnection();
     await connection.loadStored();
     await connection.connect(url: 'https://example.com', passphrase: 'letmein');
@@ -28,7 +28,9 @@ void main() {
       connection: connection,
       httpClient: MockClient((request) async {
         requests.add(request);
-        if (request.url.path == '/sessions') return http.Response(jsonEncode({'id': 5}), 201);
+        if (request.url.path == '/sessions') {
+          return http.Response(jsonEncode({'id': 5, 'sets': resumedSets}), resumedSets.isEmpty ? 201 : 200);
+        }
         if (request.url.path.endsWith('/plan')) return http.Response(jsonEncode(planJson()), 200);
         if (request.method == 'PUT') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -56,6 +58,20 @@ void main() {
     expect(find.text('24'), findsOneWidget); // 2 x 12 lb dumbbells
     expect(find.text('2 × 12 (Dumbbells)'), findsOneWidget);
     expect(find.textContaining('Last ('), findsOneWidget);
+  });
+
+  testWidgets('a resumed session brings back the sets already logged', (tester) async {
+    await pumpWorkout(tester, resumedSets: [
+      {'exerciseName': 'Squat', 'setNumber': 1, 'load': 88, 'status': 'up'},
+    ]);
+
+    expect(find.text('88 ↑'), findsOneWidget);
+    // The next set starts from the resumed one.
+    await tester.tap(find.byKey(const Key('set-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('status-keep')));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(requests.lastWhere((r) => r.method == 'PUT').body)['load'], 88.0);
   });
 
   testWidgets('logs a set with a stepped weight and a status', (tester) async {

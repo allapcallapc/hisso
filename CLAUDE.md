@@ -116,9 +116,12 @@ Garmin and how to build it.
   `garminCount` (1 or 2, per exercise) for `weights` equipment.
 - **Progression** (`backend/src/loads.ts` + `plan.ts`, both pure and unit
   tested): each set is logged with a status `up`/`keep`/`down`. Next time:
-  every set `up` -> the next buildable load above the last set's load; any
-  `down` -> the next one below; otherwise the same. The smallest step the
-  equipment allows, always.
+  every *planned* set logged `up` -> the next buildable load above the last
+  set's load (a session cut short never goes up); any `down` -> the next one
+  below; otherwise the same. The smallest step the equipment allows, always.
+- **Sessions resume**: opening the same workout again within 4 hours
+  (`RESUME_HOURS`, `POST /sessions`) resumes its session with the sets
+  logged so far, instead of starting a new one.
 - **History is keyed by exercise *name*** (`set_logs.exercise_name`,
   matched case-insensitively), not by workout-exercise row, so replacing a
   workout (`PUT /workouts/:id`, which rewrites its exercises) never loses

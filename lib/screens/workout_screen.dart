@@ -58,13 +58,18 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   Future<void> _start() async {
     setState(() => _error = null);
     try {
-      final sessionId = _sessionId ?? await widget.service.startSession(widget.workoutId);
+      var sessionId = _sessionId;
+      if (sessionId == null) {
+        // Resumes the session if this workout was opened in the last few
+        // hours, bringing back the sets already logged.
+        final started = await widget.service.startSession(widget.workoutId);
+        sessionId = started.id;
+        _sessionId = sessionId;
+        _logged.addAll(started.logged);
+      }
       final plan = await widget.service.getPlan(widget.workoutId, sessionId: sessionId);
       if (!mounted) return;
-      setState(() {
-        _sessionId = sessionId;
-        _plan = plan;
-      });
+      setState(() => _plan = plan);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }

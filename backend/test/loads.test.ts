@@ -79,6 +79,16 @@ describe("progression", () => {
     expect(sessionStatus([])).toBe("keep");
   });
 
+  test("going up needs every planned set logged up", () => {
+    expect(sessionStatus(["up"], 3)).toBe("keep");
+    expect(sessionStatus(["up", "up"], 3)).toBe("keep");
+    expect(sessionStatus(["up", "up", "up"], 3)).toBe("up");
+    // An extra set beyond the plan still counts.
+    expect(sessionStatus(["up", "up", "up", "up"], 3)).toBe("up");
+    // A partial session can still go down.
+    expect(sessionStatus(["down"], 3)).toBe("down");
+  });
+
   test("next load moves one available step", () => {
     expect(nextLoad(loads, 10, "up")).toBe(12);
     expect(nextLoad(loads, 12, "up")).toBe(30);
