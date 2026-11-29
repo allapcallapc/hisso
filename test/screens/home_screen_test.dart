@@ -86,7 +86,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Start'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('garmin-weight')), findsNWidgets(2));
+    expect(find.byKey(const Key('panel-garmin-weight')), findsOneWidget);
   });
 
   testWidgets('Disconnect clears the connection', (tester) async {
@@ -111,7 +111,7 @@ void main() {
               : backend(r),
     );
 
-    expect(find.byKey(const Key('garmin-weight')), findsNWidgets(2));
+    expect(find.byKey(const Key('panel-garmin-weight')), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();

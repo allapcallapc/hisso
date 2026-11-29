@@ -6,9 +6,14 @@ import '../services/active_workout.dart';
 import '../services/hisso_service.dart';
 import '../utils/format.dart';
 
-/// The in-workout screen: one card per exercise, in Garmin order, with the
-/// number to type on the watch, how to build it, and a row of set chips to
-/// log each set's weight and status.
+/// Left to right like a scale: down, keep, up.
+const _statusOrder = [SetStatus.down, SetStatus.keep, SetStatus.up];
+
+/// The in-workout screen, one set at a time: the current set's Garmin
+/// number and how to build it, and three big status buttons. Tapping a
+/// status logs the set and moves on to the next one (same weight), then to
+/// the next exercise. A strip of exercises at the top jumps around; logged
+/// sets show as chips that open an editor.
 class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({
     super.key,
@@ -25,7 +30,7 @@ class WorkoutScreen extends StatefulWidget {
   final bool keepScreenOn;
 
   /// Remembers that this workout is open, so relaunching the app mid-workout
-  /// comes back here (see HomeScreen); forgotten when the user backs out.
+  /// comes back here (see HomeScreen); forgotten on Finish or backing out.
   final ActiveWorkoutStore? activeWorkout;
 
   @override
@@ -36,9 +41,18 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   int? _sessionId;
   WorkoutPlan? _plan;
   String? _error;
+  bool _saving = false;
 
   /// This session's logged sets: exercise name -> set number -> set.
   final Map<String, Map<int, LoggedSet>> _logged = {};
+
+  /// The set on screen. `_setNumber > sets` = every set of that exercise is
+  /// logged; `_exerciseIndex == null` = the whole workout is logged.
+  int? _exerciseIndex = 0;
+  int _setNumber = 1;
+
+  /// The weight in the load editor; null while what's typed isn't valid.
+  double? _load;
 
   @override
   void initState() {
@@ -76,10 +90,58 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       }
       final plan = await widget.service.getPlan(widget.workoutId, sessionId: sessionId);
       if (!mounted) return;
-      setState(() => _plan = plan);
+      setState(() {
+        _plan = plan;
+        _goTo(_nextOpenSet(plan, 0, 1));
+      });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
+  }
+
+  bool _isLogged(PlannedExercise planned, int setNumber) =>
+      _logged[planned.exercise.name]?.containsKey(setNumber) ?? false;
+
+  /// The first set not logged yet, starting at (exercise, set) and wrapping
+  /// around to the start (sets skipped by jumping ahead come back); null
+  /// when every set of the workout is logged.
+  ({int exercise, int set})? _nextOpenSet(WorkoutPlan plan, int fromExercise, int fromSet) {
+    final count = plan.exercises.length;
+    if (count == 0) return null;
+    for (var step = 0; step <= count; step++) {
+      final i = (fromExercise + step) % count;
+      final planned = plan.exercises[i];
+      final firstSet = step == 0 ? fromSet : 1;
+      for (var n = firstSet; n <= planned.exercise.sets; n++) {
+        if (!_isLogged(planned, n)) return (exercise: i, set: n);
+      }
+    }
+    return null;
+  }
+
+  /// Puts [target] on screen (call inside setState).
+  void _goTo(({int exercise, int set})? target) {
+    if (target == null) {
+      _exerciseIndex = null;
+      return;
+    }
+    _exerciseIndex = target.exercise;
+    _setNumber = target.set;
+    _load = _defaultLoad(_plan!.exercises[target.exercise], target.set);
+  }
+
+  /// Jump to an exercise from the strip: its first set not logged yet.
+  void _jumpTo(int exerciseIndex) {
+    final planned = _plan!.exercises[exerciseIndex];
+    var set = 1;
+    while (set <= planned.exercise.sets && _isLogged(planned, set)) {
+      set++;
+    }
+    setState(() {
+      _exerciseIndex = exerciseIndex;
+      _setNumber = set;
+      _load = _defaultLoad(planned, set);
+    });
   }
 
   /// The load to pre-fill for a set: the previous set of this session,
@@ -98,18 +160,48 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     return 0;
   }
 
-  Future<void> _editSet(PlannedExercise planned, int setNumber) async {
+  /// Logs the set on screen and moves on to the next one.
+  Future<void> _logCurrent(SetStatus status) async {
+    final plan = _plan!;
+    final index = _exerciseIndex!;
+    final planned = plan.exercises[index];
+    final load = _load;
+    if (load == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      final saved = await widget.service.logSet(
+        sessionId: _sessionId!,
+        exerciseName: planned.exercise.name,
+        setNumber: _setNumber,
+        load: load,
+        status: status,
+      );
+      if (!mounted) return;
+      setState(() {
+        (_logged[planned.exercise.name] ??= {})[_setNumber] = saved;
+        _goTo(_nextOpenSet(plan, index, _setNumber + 1));
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Fix or remove an already logged set.
+  Future<void> _editSet(PlannedExercise planned, LoggedSet existing) async {
     final name = planned.exercise.name;
-    final existing = _logged[name]?[setNumber];
+    final setNumber = existing.setNumber;
     final result = await showModalBottomSheet<_SetResult>(
       context: context,
       isScrollControlled: true,
       builder: (_) => LogSetSheet(
         planned: planned,
         setNumber: setNumber,
-        initialLoad: existing?.load ?? _defaultLoad(planned, setNumber),
-        initialStatus: existing?.status,
-        canDelete: existing != null,
+        initialLoad: existing.load,
+        initialStatus: existing.status,
       ),
     );
     if (result == null || !mounted) return;
@@ -117,7 +209,12 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     try {
       if (result.delete) {
         await widget.service.deleteSet(sessionId: sessionId, exerciseName: name, setNumber: setNumber);
-        setState(() => _logged[name]?.remove(setNumber));
+        if (!mounted) return;
+        setState(() {
+          _logged[name]?.remove(setNumber);
+          // The removed set is the next one to do.
+          _goTo((exercise: _plan!.exercises.indexOf(planned), set: setNumber));
+        });
       } else {
         final saved = await widget.service.logSet(
           sessionId: sessionId,
@@ -126,7 +223,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           load: result.load,
           status: result.status!,
         );
-        setState(() => (_logged[name] ??= {})[setNumber] = saved);
+        if (mounted) setState(() => (_logged[name] ??= {})[setNumber] = saved);
       }
     } catch (e) {
       if (!mounted) return;
@@ -134,146 +231,226 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
   }
 
+  void _finish() {
+    widget.activeWorkout?.clear();
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final plan = _plan;
-    // Leaving on purpose (back) ends "this workout is open"; the app being
-    // killed in the background doesn't, so relaunching comes back here.
+    // Leaving on purpose (Finish or back) ends "this workout is open"; the
+    // app being killed in the background doesn't, so relaunching comes back.
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) widget.activeWorkout?.clear();
       },
-      child: _buildScaffold(context, plan),
+      child: _buildScaffold(context),
     );
   }
 
-  Widget _buildScaffold(BuildContext context, WorkoutPlan? plan) {
+  Widget _buildScaffold(BuildContext context) {
+    final plan = _plan;
     return Scaffold(
-      appBar: AppBar(title: Text(plan?.workout.name ?? 'Workout')),
-      body: plan != null
-          ? ListView(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-              children: [
-                if (plan.workout.notes.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-                    child: Text(plan.workout.notes),
-                  ),
-                for (final planned in plan.exercises)
-                  ExerciseCard(
-                    planned: planned,
-                    logged: _logged[planned.exercise.name] ?? const {},
-                    onTapSet: (n) => _editSet(planned, n),
-                  ),
+      appBar: AppBar(
+        title: Text(plan?.workout.name ?? 'Workout'),
+        actions: [
+          if (plan != null) TextButton(onPressed: _finish, child: const Text('Finish')),
+        ],
+      ),
+      body: plan == null ? _buildLoadingOrError() : _buildWorkout(context, plan),
+    );
+  }
+
+  Widget _buildLoadingOrError() => Center(
+        child: _error == null
+            ? const CircularProgressIndicator()
+            : Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: _start, child: const Text('Retry')),
+                  ],
+                ),
+              ),
+      );
+
+  Widget _buildWorkout(BuildContext context, WorkoutPlan plan) {
+    final index = _exerciseIndex;
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ExerciseStrip(
+            plan: plan,
+            selected: index,
+            isDone: (p) =>
+                List.generate(p.exercise.sets, (i) => i + 1).every((n) => _isLogged(p, n)),
+            onTap: _jumpTo,
+          ),
+          Expanded(
+            child: index == null
+                ? _WorkoutDone(onFinish: _finish)
+                : _buildCurrent(context, plan.exercises[index]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCurrent(BuildContext context, PlannedExercise planned) {
+    final theme = Theme.of(context);
+    final exercise = planned.exercise;
+    final logged = (_logged[exercise.name] ?? const <int, LoggedSet>{}).values.toList()
+      ..sort((a, b) => a.setNumber.compareTo(b.setNumber));
+    final allLogged = _setNumber > exercise.sets;
+    final last = planned.last;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            children: [
+              Text(exercise.name, style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 4),
+              Text(
+                allLogged
+                    ? 'All ${exercise.sets} sets logged'
+                    : 'Set $_setNumber of ${exercise.sets}'
+                        '${exercise.targetReps.isEmpty ? '' : ' · ${exercise.targetReps}'}',
+                key: const Key('set-progress'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 20),
+              if (!allLogged)
+                LoadEditor(
+                  key: ValueKey('editor-${exercise.id}-$_setNumber'),
+                  keyPrefix: 'panel',
+                  planned: planned,
+                  initialLoad: _load ?? _defaultLoad(planned, _setNumber),
+                  large: true,
+                  onChanged: (load) => setState(() => _load = load),
+                ),
+              if (exercise.notes.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(exercise.notes, style: theme.textTheme.bodyMedium),
               ],
-            )
-          : Center(
-              child: _error == null
-                  ? const CircularProgressIndicator()
-                  : Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_error!, textAlign: TextAlign.center),
-                          const SizedBox(height: 12),
-                          FilledButton(onPressed: _start, child: const Text('Retry')),
-                        ],
+              if (last != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Last (${formatDate(last.date)}): ${describeSets(last.sets)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+              if (logged.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text('Logged (tap to fix)', style: theme.textTheme.labelMedium),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final set in logged)
+                      ActionChip(
+                        key: Key('logged-${set.setNumber}'),
+                        label: Text('${set.setNumber}: ${formatLoad(set.load)} ${set.status.symbol}'),
+                        onPressed: () => _editSet(planned, set),
                       ),
-                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!allLogged)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: StatusButtons(
+              keyPrefix: 'status',
+              large: true,
+              onPressed: _load == null || _saving ? null : _logCurrent,
             ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: FilledButton(
+              onPressed: () => setState(
+                  () => _goTo(_nextOpenSet(_plan!, _exerciseIndex!, exercise.sets + 1))),
+              child: const Text('Next exercise'),
+            ),
+          ),
+      ],
     );
   }
 }
 
-/// One exercise: the Garmin number in large type, how to build it, the
-/// target, last time, and a chip per set.
-class ExerciseCard extends StatelessWidget {
-  const ExerciseCard({
-    super.key,
-    required this.planned,
-    required this.logged,
-    required this.onTapSet,
+/// One chip per exercise; done ones get a check. Tapping jumps there.
+class _ExerciseStrip extends StatelessWidget {
+  const _ExerciseStrip({
+    required this.plan,
+    required this.selected,
+    required this.isDone,
+    required this.onTap,
   });
 
-  final PlannedExercise planned;
-  final Map<int, LoggedSet> logged;
-  final void Function(int setNumber) onTapSet;
+  final WorkoutPlan plan;
+  final int? selected;
+  final bool Function(PlannedExercise) isDone;
+  final void Function(int index) onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final exercise = planned.exercise;
-    final suggestion = planned.suggestion;
-    final build = suggestion == null
-        ? null
-        : describeBuild(planned, suggestion.load, build: suggestion.build);
-    final last = planned.last;
+    return SizedBox(
+      height: 56,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        itemCount: plan.exercises.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final planned = plan.exercises[i];
+          final done = isDone(planned);
+          return ChoiceChip(
+            key: Key('strip-$i'),
+            avatar: done ? const Icon(Icons.check, size: 18) : null,
+            label: Text('${i + 1}. ${planned.exercise.name}'),
+            selected: selected == i,
+            onSelected: (_) => onTap(i),
+          );
+        },
+      ),
+    );
+  }
+}
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+class _WorkoutDone extends StatelessWidget {
+  const _WorkoutDone({required this.onFinish});
+
+  final VoidCallback onFinish;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(24),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(exercise.name, style: theme.textTheme.titleMedium),
-                      Text(describeTarget(exercise.sets, exercise.targetReps)),
-                    ],
-                  ),
-                ),
-                if (suggestion != null)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        formatWeight(suggestion.garmin),
-                        key: const Key('garmin-weight'),
-                        style: theme.textTheme.displaySmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text('on Garmin', style: theme.textTheme.labelSmall),
-                    ],
-                  ),
-              ],
-            ),
-            if (build != null) ...[
-              const SizedBox(height: 8),
-              Text(build, style: theme.textTheme.bodyLarge),
-            ],
-            if (suggestion == null && !planned.isBodyweight)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('No suggestion yet: log your first set.'),
-              ),
-            if (exercise.notes.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(exercise.notes, style: theme.textTheme.bodySmall),
-            ],
-            if (last != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Last (${formatDate(last.date)}): ${describeSets(last.sets)}',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
+            Icon(Icons.emoji_events_outlined, size: 64, color: Theme.of(context).colorScheme.primary),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var n = 1; n <= exercise.sets; n++)
-                  _SetChip(setNumber: n, logged: logged[n], onTap: () => onTapSet(n)),
-              ],
+            Text('Workout complete', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 4),
+            const Text('Tap an exercise above to fix a set.'),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: onFinish,
+              icon: const Icon(Icons.check),
+              label: const Text('Finish workout'),
             ),
           ],
         ),
@@ -282,31 +459,179 @@ class ExerciseCard extends StatelessWidget {
   }
 }
 
-class _SetChip extends StatelessWidget {
-  const _SetChip({required this.setNumber, required this.logged, required this.onTap});
+/// ↓ Go down · = Keep · ↑ Go up, left to right. [onPressed] null = disabled.
+class StatusButtons extends StatelessWidget {
+  const StatusButtons({
+    super.key,
+    required this.keyPrefix,
+    required this.onPressed,
+    this.selected,
+    this.large = false,
+  });
 
-  final int setNumber;
-  final LoggedSet? logged;
-  final VoidCallback onTap;
+  final String keyPrefix;
+  final void Function(SetStatus status)? onPressed;
+  final SetStatus? selected;
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
-    final set = logged;
-    return ActionChip(
-      key: Key('set-$setNumber'),
-      avatar: set == null ? null : Icon(_icon(set.status), size: 18),
-      label: Text(set == null
-          ? 'Set $setNumber'
-          : '${formatLoad(set.load)} ${set.status.symbol}'),
-      onPressed: onTap,
+    final style = large
+        ? const ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 64)))
+        : null;
+    return Row(
+      children: [
+        for (final status in _statusOrder) ...[
+          Expanded(
+            child: _button(status, style),
+          ),
+          if (status != _statusOrder.last) const SizedBox(width: 8),
+        ],
+      ],
     );
   }
 
-  static IconData _icon(SetStatus status) => switch (status) {
-        SetStatus.up => Icons.arrow_upward,
-        SetStatus.keep => Icons.check,
-        SetStatus.down => Icons.arrow_downward,
-      };
+  Widget _button(SetStatus status, ButtonStyle? style) {
+    final press = onPressed;
+    final key = Key('$keyPrefix-${status.value}');
+    final label = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(status.symbol, style: TextStyle(fontSize: large ? 22 : 16)),
+        Text(status.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ],
+    );
+    final callback = press == null ? null : () => press(status);
+    return status == selected
+        ? FilledButton(key: key, style: style, onPressed: callback, child: label)
+        : OutlinedButton(key: key, style: style, onPressed: callback, child: label);
+  }
+}
+
+/// The weight control: −/+ through the loads the equipment can build, with
+/// the Garmin number and the plates; or, without buildable loads (no
+/// equipment, bodyweight), a field to type it. Reports null while what's
+/// typed isn't a valid weight.
+class LoadEditor extends StatefulWidget {
+  const LoadEditor({
+    super.key,
+    required this.keyPrefix,
+    required this.planned,
+    required this.initialLoad,
+    required this.onChanged,
+    this.large = false,
+  });
+
+  final String keyPrefix;
+  final PlannedExercise planned;
+  final double initialLoad;
+  final ValueChanged<double?> onChanged;
+  final bool large;
+
+  @override
+  State<LoadEditor> createState() => _LoadEditorState();
+}
+
+class _LoadEditorState extends State<LoadEditor> {
+  late double _load = widget.initialLoad;
+  late final _controller = TextEditingController(text: formatWeight(widget.initialLoad));
+  String? _error;
+
+  List<double> get _loads => widget.planned.loads;
+  Key _key(String name) => Key('${widget.keyPrefix}-$name');
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _step(int direction) {
+    final loads = _loads;
+    final next = direction > 0
+        ? loads.firstWhere((l) => l > _load + 0.001, orElse: () => loads.last)
+        : loads.lastWhere((l) => l < _load - 0.001, orElse: () => loads.first);
+    setState(() => _load = next);
+    widget.onChanged(next);
+  }
+
+  void _typed(String text) {
+    final trimmed = text.trim().replaceAll(',', '.');
+    double? value;
+    if (trimmed.isEmpty && widget.planned.isBodyweight) {
+      value = 0;
+    } else {
+      final parsed = double.tryParse(trimmed);
+      if (parsed != null && parsed >= 0 && parsed <= 2000) value = parsed;
+    }
+    setState(() => _error = value == null ? 'Enter a weight in lb' : null);
+    widget.onChanged(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final planned = widget.planned;
+
+    if (_loads.isEmpty) {
+      return TextField(
+        key: _key('load-field'),
+        controller: _controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: widget.large ? theme.textTheme.headlineMedium : null,
+        decoration: InputDecoration(
+          // Bodyweight exercises can still be loaded (e.g. a plate held on
+          // the chest) - 0 = bodyweight only.
+          labelText: planned.isBodyweight ? 'Added weight (lb)' : 'Weight (lb)',
+          helperText: planned.isBodyweight ? '0 = bodyweight only' : null,
+          errorText: _error,
+        ),
+        onChanged: _typed,
+      );
+    }
+
+    final build = describeBuild(planned, _load);
+    final numberStyle = (widget.large ? theme.textTheme.displayMedium : theme.textTheme.displaySmall)
+        ?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.bold);
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton.filledTonal(
+              key: _key('load-down'),
+              iconSize: widget.large ? 32 : 24,
+              onPressed: () => _step(-1),
+              icon: const Icon(Icons.remove),
+            ),
+            const SizedBox(width: 20),
+            Column(
+              children: [
+                Text(formatWeight(planned.garminFor(_load)),
+                    key: _key('garmin-weight'), style: numberStyle),
+                Text('on Garmin', style: theme.textTheme.labelMedium),
+              ],
+            ),
+            const SizedBox(width: 20),
+            IconButton.filledTonal(
+              key: _key('load-up'),
+              iconSize: widget.large ? 32 : 24,
+              onPressed: () => _step(1),
+              icon: const Icon(Icons.add),
+            ),
+          ],
+        ),
+        if (build != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(build,
+                key: _key('build'),
+                textAlign: TextAlign.center,
+                style: widget.large ? theme.textTheme.titleMedium : null),
+          ),
+      ],
+    );
+  }
 }
 
 class _SetResult {
@@ -317,8 +642,8 @@ class _SetResult {
   final bool delete;
 }
 
-/// Bottom sheet for one set: step the weight through the loads the
-/// equipment can build, then tap a status to save.
+/// Bottom sheet to fix an already logged set: change the weight and/or the
+/// status, or remove it.
 class LogSetSheet extends StatefulWidget {
   const LogSetSheet({
     super.key,
@@ -326,137 +651,52 @@ class LogSetSheet extends StatefulWidget {
     required this.setNumber,
     required this.initialLoad,
     this.initialStatus,
-    this.canDelete = false,
   });
 
   final PlannedExercise planned;
   final int setNumber;
   final double initialLoad;
   final SetStatus? initialStatus;
-  final bool canDelete;
 
   @override
   State<LogSetSheet> createState() => _LogSetSheetState();
 }
 
 class _LogSetSheetState extends State<LogSetSheet> {
-  static const _statusOrder = [SetStatus.down, SetStatus.keep, SetStatus.up];
-
-  late double _load = widget.initialLoad;
-  late final _controller = TextEditingController(text: formatWeight(widget.initialLoad));
-
-  List<double> get _loads => widget.planned.loads;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _step(int direction) {
-    final loads = _loads;
-    if (loads.isEmpty) return;
-    double next;
-    if (direction > 0) {
-      next = loads.firstWhere((l) => l > _load + 0.01, orElse: () => loads.last);
-    } else {
-      next = loads.lastWhere((l) => l < _load - 0.01, orElse: () => loads.first);
-    }
-    setState(() => _load = next);
-  }
-
-  double get _currentLoad {
-    if (_loads.isNotEmpty) return _load;
-    return double.tryParse(_controller.text.trim().replaceAll(',', '.')) ?? 0;
-  }
-
-  /// Saving happens on the status tap; the current status is filled in.
-  Widget _statusButton(BuildContext context, SetStatus status) {
-    void save() => Navigator.pop(context, _SetResult(load: _currentLoad, status: status));
-    final label = Text('${status.symbol} ${status.label}');
-    final key = Key('status-${status.value}');
-    return status == widget.initialStatus
-        ? FilledButton(key: key, onPressed: save, child: label)
-        : OutlinedButton(key: key, onPressed: save, child: label);
-  }
+  late double? _load = widget.initialLoad;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final planned = widget.planned;
-    final load = _currentLoad;
-    final build = _loads.isNotEmpty ? describeBuild(planned, load) : null;
-
+    final load = _load;
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-            20, 16, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('${planned.exercise.name} · set ${widget.setNumber}',
-                style: theme.textTheme.titleMedium),
+            Text('${widget.planned.exercise.name} · set ${widget.setNumber}',
+                style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 16),
-            if (_loads.isNotEmpty)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton.filledTonal(
-                    key: const Key('load-down'),
-                    onPressed: () => _step(-1),
-                    icon: const Icon(Icons.remove),
-                  ),
-                  const SizedBox(width: 16),
-                  Column(
-                    children: [
-                      Text(formatWeight(planned.garminFor(load)),
-                          key: const Key('sheet-garmin-weight'),
-                          style: theme.textTheme.displaySmall),
-                      Text('on Garmin', style: theme.textTheme.labelSmall),
-                    ],
-                  ),
-                  const SizedBox(width: 16),
-                  IconButton.filledTonal(
-                    key: const Key('load-up'),
-                    onPressed: () => _step(1),
-                    icon: const Icon(Icons.add),
-                  ),
-                ],
-              ),
-            if (build != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(build, textAlign: TextAlign.center),
-              ),
-            // Bodyweight exercises can still be loaded (e.g. a plate held on
-            // the chest), so they get a free weight field - 0 = bodyweight.
-            if (_loads.isEmpty)
-              TextField(
-                key: const Key('load-field'),
-                controller: _controller,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: planned.isBodyweight ? 'Added weight (lb)' : 'Weight (lb)',
-                  helperText: planned.isBodyweight ? '0 = bodyweight only' : null,
-                ),
-                onChanged: (_) => setState(() {}),
-              ),
-            const SizedBox(height: 20),
-            // Left to right like a scale: down, keep, up.
-            Row(
-              children: [
-                for (final status in _statusOrder) ...[
-                  Expanded(child: _statusButton(context, status)),
-                  if (status != _statusOrder.last) const SizedBox(width: 8),
-                ],
-              ],
+            LoadEditor(
+              keyPrefix: 'sheet',
+              planned: widget.planned,
+              initialLoad: widget.initialLoad,
+              onChanged: (value) => setState(() => _load = value),
             ),
-            if (widget.canDelete)
-              TextButton(
-                onPressed: () => Navigator.pop(context, _SetResult(load: _currentLoad, delete: true)),
-                child: const Text('Remove this set'),
-              ),
+            const SizedBox(height: 20),
+            StatusButtons(
+              keyPrefix: 'sheet-status',
+              selected: widget.initialStatus,
+              onPressed: load == null
+                  ? null
+                  : (status) => Navigator.pop(context, _SetResult(load: load, status: status)),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(context, _SetResult(load: widget.initialLoad, delete: true)),
+              child: const Text('Remove this set'),
+            ),
           ],
         ),
       ),
