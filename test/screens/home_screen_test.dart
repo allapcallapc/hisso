@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisso/screens/home_screen.dart';
+import 'package:hisso/services/active_workout.dart';
 import 'package:hisso/services/backend_connection.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -97,5 +98,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(connection.isConnected, isFalse);
+  });
+
+  testWidgets('relaunching mid-workout reopens that workout; backing out forgets it', (tester) async {
+    await ActiveWorkoutStore().save(1);
+    await pumpHome(
+      tester,
+      (r) => r.url.path == '/sessions'
+          ? http.Response(jsonEncode({'id': 5}), 200)
+          : r.url.path == '/workouts/1/plan'
+              ? http.Response(jsonEncode(planJson(name: 'Upper B')), 200)
+              : backend(r),
+    );
+
+    expect(find.byKey(const Key('garmin-weight')), findsNWidgets(2));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Next workout'), findsOneWidget);
+    expect(await ActiveWorkoutStore().load(), isNull);
   });
 }

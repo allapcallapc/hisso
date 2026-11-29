@@ -1,0 +1,53 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// Remembers, on the device, which workout is open, so coming back to the
+/// app mid-workout (Android may kill it in the background) reopens it
+/// instead of landing on Home. The backend resumes the session itself and
+/// brings back the sets already logged (see POST /sessions).
+class ActiveWorkoutStore {
+  ActiveWorkoutStore({FlutterSecureStorage? storage, DateTime Function()? now})
+      : _storage = storage ?? const FlutterSecureStorage(),
+        _now = now ?? DateTime.now;
+
+  final FlutterSecureStorage _storage;
+  final DateTime Function() _now;
+
+  static const _key = 'active_workout';
+
+  /// Matches the backend's RESUME_HOURS: past this, a new session starts
+  /// anyway, so there's nothing to come back to.
+  static const maxAge = Duration(hours: 4);
+
+  /// Marks [workoutId] as open, now.
+  Future<void> save(int workoutId) => _storage.write(
+        key: _key,
+        value: jsonEncode({
+          'workoutId': workoutId,
+          'openedAt': _now().toUtc().toIso8601String(),
+        }),
+      );
+
+  /// The open workout's id, or null when none was open in the last
+  /// [maxAge] (or what's stored can't be read).
+  Future<int?> load() async {
+    try {
+      final raw = await _storage.read(key: _key);
+      if (raw == null) return null;
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final openedAt = DateTime.parse(json['openedAt'] as String);
+      if (_now().difference(openedAt) > maxAge) {
+        await clear();
+        return null;
+      }
+      return (json['workoutId'] as num).toInt();
+    } catch (_) {
+      await clear();
+      return null;
+    }
+  }
+
+  /// Called when the user leaves the workout on purpose.
+  Future<void> clear() => _storage.delete(key: _key);
+}
