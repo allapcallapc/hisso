@@ -242,7 +242,7 @@ app.get("/plan/next", async (c) => {
       .first<{ workout_id: number | null }>(),
   ]);
   const nextId = nextWorkoutId(
-    ids.map((r) => r.id),
+    ids.map((r: { id: number }) => r.id),
     last?.workout_id ?? null,
   );
   const plan = nextId === null ? null : await buildPlan(db, nextId, null);
