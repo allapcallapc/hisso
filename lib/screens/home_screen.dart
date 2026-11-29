@@ -76,30 +76,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _addExercise() async {
-    final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('New exercise'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Name'),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
+      builder: (context) => const _NewExerciseDialog(),
     );
-    controller.dispose();
     final trimmed = name?.trim() ?? '';
     if (trimmed.isEmpty || !mounted) return;
 
@@ -174,6 +154,49 @@ class _HomeScreenState extends State<HomeScreen> {
           title: Text(_exercises[index].name),
         ),
       ),
+    );
+  }
+}
+
+/// Owns its own [TextEditingController] so it's disposed with the dialog's
+/// route - disposing it from the caller right after `showDialog` returns
+/// would happen while the dialog's exit animation is still using it.
+class _NewExerciseDialog extends StatefulWidget {
+  const _NewExerciseDialog();
+
+  @override
+  State<_NewExerciseDialog> createState() => _NewExerciseDialogState();
+}
+
+class _NewExerciseDialogState extends State<_NewExerciseDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('New exercise'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'Name'),
+        onSubmitted: (value) => Navigator.pop(context, value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: const Text('Add'),
+        ),
+      ],
     );
   }
 }
