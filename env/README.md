@@ -10,12 +10,5 @@ itself is deployed.
 - `local.json` - points at `wrangler dev`'s default local address
   (`http://127.0.0.1:8787`, see `backend/README.md`). Passphrase is whatever
   `API_PASSPHRASE` is set to in `backend/.dev.vars`.
-- `staging.json` / `prod.json` - placeholders (empty `BACKEND_URL`) until the
-  `hisso-api` Worker has actually been deployed to that environment
-  (`pnpm run deploy:staging` / `deploy:production` in `backend/`, or the
-  `backend-deploy.yml` CI job). A build using an empty config still
-  succeeds - the connect screen's URL field is just blank, so whoever runs
-  the build fills in the real Worker URL themselves.
-
-Once `wrangler deploy --env staging`/`--env production` has run at least
-once, fill in that environment's `*.workers.dev` URL (or custom domain) here.
+- `staging.json` / `prod.json` - the `hisso-api` Worker's staging and
+  production `*.workers.dev` URLs (deployed by `backend-deploy.yml`).

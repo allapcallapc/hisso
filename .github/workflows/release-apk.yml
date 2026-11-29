@@ -97,10 +97,9 @@ jobs:
       - name: Attach APK and publish release
         uses: softprops/action-gh-release@v2
         with:
-          # A PAT (not GITHUB_TOKEN) is what makes publishing this release
-          # trigger deploy.yml / the production backend deploys - events
-          # caused by GITHUB_TOKEN don't start other workflows. Falls back
-          # to GITHUB_TOKEN until RELEASE_PLEASE_TOKEN is added.
+          # Optional PAT; GITHUB_TOKEN works too. Production deploys don't
+          # depend on this release's `published` event - release-please.yml
+          # calls them directly after this job.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           tag_name: ${{ inputs.tag }}
           files: build/app/outputs/flutter-apk/app-release.apk
