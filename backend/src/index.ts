@@ -11,7 +11,8 @@ import {
   type EquipmentRow,
 } from "./db";
 import { nextWorkoutId, planExercise } from "./plan";
-import type { Bindings, LoggedSet, WorkoutPlan } from "./types";
+import type { Bindings } from "./bindings";
+import type { LoggedSet, WorkoutPlan } from "./types";
 import {
   parseEquipment,
   parseId,
