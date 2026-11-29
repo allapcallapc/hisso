@@ -1,21 +1,26 @@
 name: Deploy to GitHub Pages
 
-# Triggered by a release being published (not a tag push): release-apk.yml
-# is what actually publishes releases (using a PAT so this trigger fires
-# at all - see its own comments), and by the time a release is published,
-# a real APK build has already succeeded, so gating web deploys on the
-# same event keeps both in lockstep.
+# Production web deploy. Called by release-please.yml once release-apk.yml
+# has built the APK and published the release, so web and APK ship in
+# lockstep (or run by hand from the Actions tab with a tag).
 #
 # Deploys to the root of gh-pages (branch-based Pages source), alongside
 # /main/ and /pr-<n>/ published by deploy-main.yml and
 # deploy-pr-preview.yml - see those for the preview-environment setup.
-#
-# Note: until env/prod.json's BACKEND_URL points at a deployed hisso-api
-# Worker (see backend/README.md), this deploys successfully but the app
-# itself just shows a blank connect screen with no pre-filled URL.
 on:
-  release:
-    types: [published]
+  # Called by release-please.yml right after a release is published (no PAT
+  # needed for this chain), or run by hand from the Actions tab.
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to deploy, e.g. v0.1.0'
+        type: string
+        required: true
 
 concurrency:
   group: gh-pages-publish
@@ -38,7 +43,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ inputs.tag }}
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -57,7 +62,7 @@ jobs:
         id: version
         uses: ./.github/actions/version-from-tag
         with:
-          tag: ${{ github.event.release.tag_name }}
+          tag: ${{ inputs.tag }}
 
       - name: Build web app
         # BackendConfig has no built-in default (see its doc comment) -
@@ -80,4 +85,4 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./build/web
           keep_files: true
-          commit_message: 'deploy: release ${{ github.event.release.tag_name }}'
+          commit_message: 'deploy: release ${{ inputs.tag }}'

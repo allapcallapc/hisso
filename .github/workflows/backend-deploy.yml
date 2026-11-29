@@ -6,8 +6,9 @@ name: Backend Deploy
 # that touches backend/** (so a migration/deploy problem surfaces on the PR
 # itself, against the real Cloudflare account, instead of only after
 # merging - Frawly learned this the hard way: --local migrations in CI
-# can't catch a bug that only exists in D1's --remote path). Production only deploys on a published release, keeping
-# the backend's version in lockstep with the app's.
+# can't catch a bug that only exists in D1's --remote path). Production deploys right after each release (called by
+# release-please.yml), keeping the backend's version in lockstep with the
+# app's.
 #
 # Needs four repo secrets once a Cloudflare account exists (see
 # backend/README.md): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
@@ -29,11 +30,32 @@ on:
   pull_request:
     branches: [main]
     paths: ['backend/**', '.github/workflows/backend-deploy.yml']
-  release:
-    types: [published]
+  # Production: called by release-please.yml right after a release is
+  # published (no PAT needed - see that file), or run by hand from the
+  # Actions tab. Not triggered by `release: published` too, so a release
+  # never deploys twice.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Which environment to deploy'
+        type: choice
+        options: [staging, production]
+        required: true
+      tag:
+        description: 'Release tag to deploy (production only, e.g. v0.1.0). Empty = the selected branch.'
+        type: string
+        required: false
 
 concurrency:
-  group: backend-deploy-${{ github.event_name == 'release' && 'production' || 'staging' }}
+  group: backend-deploy-${{ inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 jobs:
@@ -41,7 +63,7 @@ jobs:
     uses: ./.github/workflows/backend-test.yml
 
   deploy-staging:
-    if: (github.event_name == 'push' || github.event_name == 'pull_request') && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
+    if: (inputs.environment == 'staging' || (!inputs.environment && (github.event_name == 'push' || github.event_name == 'pull_request'))) && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
     needs: test
     runs-on: ubuntu-latest
     environment:
@@ -88,7 +110,7 @@ jobs:
           command: deploy --env staging
 
   deploy-production:
-    if: github.event_name == 'release' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
+    if: inputs.environment == 'production' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
     needs: test
     runs-on: ubuntu-latest
     environment:
@@ -100,7 +122,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

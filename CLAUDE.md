@@ -18,7 +18,7 @@ A PR title without one of these prefixes won't be picked up by release-please at
 ## Release flow
 
 1. Merging a correctly-titled PR updates release-please's running "Release PR" (changelog + next version).
-2. Merging that Release PR is the only manual release step: it creates the release as a draft, `release-apk.yml` builds the APK and attaches it, then publishes the release, which triggers `deploy.yml` to deploy the web build to GitHub Pages.
+2. Merging that Release PR is the only manual release step: it creates the release as a draft, `release-apk.yml` builds the APK and attaches it, then publishes the release; the same `release-please.yml` run then deploys production: the web build (`deploy.yml`), the backend and the MCP server. Every deploy workflow can also be run by hand from the Actions tab ("Run workflow").
 3. Do not create GitHub Releases manually via the UI, and do not push tags directly - either bypasses release-please's version tracking and can conflict with GitHub's immutable-releases restriction (once a tag name has been used by a published release, it can never have a release re-attached to it, even if that release is deleted).
 
 ## Architecture: the app never talks to the data layer directly
@@ -69,7 +69,7 @@ one Worker (`backend/wrangler.toml.example`'s `[env.staging]`/`[env.production]`
 - `backend-deploy.yml` deploys the Worker: `staging` on every push to
   `main` AND on every PR that touches `backend/**` (so a migration/deploy
   problem surfaces on the PR itself, against the real Cloudflare account,
-  rather than only after merging), `production` on every published
+  rather than only after merging), `production` right after every
   release - see `backend/README.md` for the one-time Cloudflare setup this
   needs (`CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` repo secrets).
 
@@ -116,5 +116,5 @@ comments): `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
 `MCP_STAGING_BACKEND_URL`/`MCP_PRODUCTION_BACKEND_URL` variables;
 `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`/`ANDROID_KEY_ALIAS`/
 `ANDROID_KEY_PASSWORD` (release signing - debug-signed until then);
-`RELEASE_PLEASE_TOKEN` (a PAT, so publishing a release triggers the
-production deploys); `CODECOV_TOKEN`.
+`CODECOV_TOKEN`. `RELEASE_PLEASE_TOKEN` (a PAT) is optional - nothing
+depends on it.

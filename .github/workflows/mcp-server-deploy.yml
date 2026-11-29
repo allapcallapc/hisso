@@ -2,8 +2,8 @@ name: MCP Server Deploy
 
 # Same two-environment split as backend-deploy.yml: staging redeploys on
 # every push to main AND on every PR touching mcp-server/** (so a
-# deploy problem surfaces on the PR itself), production only on a
-# published release.
+# deploy problem surfaces on the PR itself), production right after each
+# release (called by release-please.yml).
 #
 # Unlike backend-deploy.yml, wrangler.toml here has no secret/account-
 # specific values (no D1 database - see wrangler.toml's own comment), so
@@ -30,11 +30,32 @@ on:
   pull_request:
     branches: [main]
     paths: ['mcp-server/**', 'assets/logo.png', '.github/workflows/mcp-server-deploy.yml']
-  release:
-    types: [published]
+  # Production: called by release-please.yml right after a release is
+  # published (no PAT needed - see that file), or run by hand from the
+  # Actions tab. Not triggered by `release: published` too, so a release
+  # never deploys twice.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Which environment to deploy'
+        type: choice
+        options: [staging, production]
+        required: true
+      tag:
+        description: 'Release tag to deploy (production only, e.g. v0.1.0). Empty = the selected branch.'
+        type: string
+        required: false
 
 concurrency:
-  group: mcp-server-deploy-${{ github.event_name == 'release' && 'production' || 'staging' }}
+  group: mcp-server-deploy-${{ inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 jobs:
@@ -42,7 +63,7 @@ jobs:
     uses: ./.github/workflows/mcp-server-test.yml
 
   deploy-staging:
-    if: (github.event_name == 'push' || github.event_name == 'pull_request') && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
+    if: (inputs.environment == 'staging' || (!inputs.environment && (github.event_name == 'push' || github.event_name == 'pull_request'))) && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
     needs: test
     runs-on: ubuntu-latest
     environment:
@@ -86,7 +107,7 @@ jobs:
           command: deploy --env staging
 
   deploy-production:
-    if: github.event_name == 'release' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
+    if: inputs.environment == 'production' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'
     needs: test
     runs-on: ubuntu-latest
     environment:
@@ -98,7 +119,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
