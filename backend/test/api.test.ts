@@ -341,7 +341,7 @@ describe("workouts, sessions and plans", () => {
     const res = await call<Workout>("PUT", `/workouts/${workout.id}`, {
       name: "Plan A",
       position: 1,
-      exercises: [{ name: "Squat", sets: 3, equipmentId: barId }],
+      exercises: [{ name: "Squat", sets: 2, equipmentId: barId }],
     });
     expect(res.status).toBe(200);
     expect(res.data.exercises).toHaveLength(1);
