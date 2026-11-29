@@ -64,6 +64,15 @@ void main() {
     expect(await service.getNextPlan(), isNull);
   });
 
+  test('a non-JSON answer (an outdated backend) gives a readable error', () async {
+    final service = serviceWith((_) => http.Response('404 Not Found', 404));
+    expect(
+      service.getNextPlan(),
+      throwsA(isA<HissoServiceException>()
+          .having((e) => e.message, 'message', contains('out of date'))),
+    );
+  });
+
   test('sessions: start, log and delete a set', () async {
     final service = serviceWith((r) => switch (r.method) {
           'POST' => http.Response(jsonEncode({'id': 7}), 201),

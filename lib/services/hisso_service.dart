@@ -49,7 +49,17 @@ class HissoService {
     if (!ok.contains(response.statusCode)) {
       throw HissoServiceException(_errorMessage(response, fallback), response.statusCode);
     }
-    return response.body.isEmpty ? null : jsonDecode(response.body);
+    if (response.body.isEmpty) return null;
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      // Not our JSON: typically a backend too old to know this route
+      // (Hono's plain "404 Not Found").
+      throw HissoServiceException(
+        '$fallback The backend may be out of date or not a Hisso backend.',
+        response.statusCode,
+      );
+    }
   }
 
   static String _errorMessage(http.Response response, String fallback) {
