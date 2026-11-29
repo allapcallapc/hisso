@@ -56,8 +56,8 @@ describe('Hisso MCP Worker', () => {
     beforeEach(async () => {
       backendFetch = vi.fn(async (url: string | URL) => {
         const path = new URL(String(url)).pathname;
-        if (path === '/exercises') {
-          return new Response(JSON.stringify([{ id: 1, name: 'Squat' }]), {
+        if (path === '/equipment') {
+          return new Response(JSON.stringify([{ id: 1, name: 'Bar', kind: 'barbell', barWeight: 45, plates: [], weights: [] }]), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           });
@@ -79,7 +79,7 @@ describe('Hisso MCP Worker', () => {
 
     it('lists tools through the real HTTP transport', async () => {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toContain('list_exercises');
+      expect(tools.map((t) => t.name)).toContain('list_equipment');
     });
 
     it('advertises a server icon so MCP clients show it instead of a placeholder', () => {
@@ -89,7 +89,7 @@ describe('Hisso MCP Worker', () => {
     });
 
     it('forwards the Authorization header through to the backend as the passphrase', async () => {
-      const result = await client.callTool({ name: 'list_exercises', arguments: {} });
+      const result = await client.callTool({ name: 'list_equipment', arguments: {} });
       expect(result.isError).toBeFalsy();
       const [, init] = backendFetch.mock.calls[0] as [string, RequestInit];
       expect((init.headers as Record<string, string>).Authorization).toBe('Bearer letmein');
@@ -107,7 +107,7 @@ describe('Hisso MCP Worker', () => {
 
       const bindingFetch = vi.fn(async (url: string | URL) => {
         const path = new URL(String(url)).pathname;
-        if (path === '/exercises') {
+        if (path === '/equipment') {
           return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         return new Response('not found', { status: 404 });
@@ -127,7 +127,7 @@ describe('Hisso MCP Worker', () => {
       const client = new Client({ name: 'test-client', version: '0.0.0' });
       await client.connect(transport);
 
-      const result = await client.callTool({ name: 'list_exercises', arguments: {} });
+      const result = await client.callTool({ name: 'list_equipment', arguments: {} });
 
       expect(result.isError).toBeFalsy();
       expect(bindingFetch).toHaveBeenCalled();

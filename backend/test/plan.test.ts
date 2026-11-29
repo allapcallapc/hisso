@@ -1,0 +1,115 @@
+import { describe, expect, test } from "vitest";
+
+import type { Equipment } from "../src/loads";
+import { nextWorkoutId, planExercise } from "../src/plan";
+import type { PastSession, WorkoutExercise } from "../src/types";
+
+const bar: Equipment = {
+  id: 1,
+  name: "Bar",
+  kind: "barbell",
+  barWeight: 28,
+  plates: [
+    { weight: 25, pairs: 1 },
+    { weight: 10, pairs: 2 },
+    { weight: 5, pairs: 1 },
+  ],
+  weights: [],
+};
+
+const dumbbells: Equipment = {
+  id: 2,
+  name: "Dumbbells",
+  kind: "weights",
+  barWeight: null,
+  plates: [],
+  weights: [10, 12, 30],
+};
+
+const exercise: WorkoutExercise = {
+  id: 1,
+  position: 0,
+  name: "Squat",
+  sets: 3,
+  targetReps: "8-12",
+  notes: "",
+  rest: "",
+  equipmentId: 1,
+  garminCount: 1,
+  startWeight: null,
+};
+
+function session(...sets: Array<[number, number, "up" | "keep" | "down"]>): PastSession {
+  return {
+    sessionId: 1,
+    workoutName: "Lower D",
+    date: "2026-11-28 12:00:00",
+    sets: sets.map(([setNumber, load, status]) => ({ setNumber, load, status })),
+  };
+}
+
+describe("planExercise", () => {
+  test("no history and no start weight: no suggestion", () => {
+    const planned = planExercise(exercise, bar, null);
+    expect(planned.suggestion).toBeNull();
+    expect(planned.loads[0]).toBe(28);
+  });
+
+  test("start weight is snapped to a buildable load", () => {
+    const planned = planExercise({ ...exercise, startWeight: 80 }, bar, null);
+    expect(planned.suggestion).toEqual({ load: 78, garmin: 78, build: { bar: 28, perSide: [25] } });
+  });
+
+  test("all sets 'up' moves to the next buildable load", () => {
+    const planned = planExercise(exercise, bar, session([1, 78, "up"], [2, 78, "up"], [3, 78, "up"]));
+    // 78 = 25/side; next per-side step is 30 (25 + 5) -> 88.
+    expect(planned.suggestion?.load).toBe(88);
+    expect(planned.suggestion?.build).toEqual({ bar: 28, perSide: [25, 5] });
+  });
+
+  test("a session cut short doesn't count as ready to go up", () => {
+    const planned = planExercise(exercise, bar, session([1, 78, "up"]));
+    expect(planned.suggestion?.load).toBe(78);
+  });
+
+  test("any 'down' moves one step lower; the last set's load is the base", () => {
+    const planned = planExercise(exercise, bar, session([1, 78, "keep"], [2, 88, "down"]));
+    expect(planned.suggestion?.load).toBe(78);
+  });
+
+  test("dumbbells: Garmin number counts both when garminCount is 2", () => {
+    const planned = planExercise(
+      { ...exercise, sets: 2, equipmentId: 2, garminCount: 2 },
+      dumbbells,
+      session([1, 12, "up"], [2, 12, "up"]),
+    );
+    expect(planned.suggestion).toEqual({ load: 30, garmin: 60, build: null });
+  });
+
+  test("bodyweight never gets a suggestion", () => {
+    const planned = planExercise(
+      { ...exercise, startWeight: 10 },
+      { ...bar, kind: "bodyweight" },
+      session([1, 0, "up"]),
+    );
+    expect(planned.suggestion).toBeNull();
+  });
+
+  test("no equipment: keeps the logged load as-is", () => {
+    const planned = planExercise({ ...exercise, equipmentId: null }, null, session([1, 50, "up"]));
+    expect(planned.suggestion).toEqual({ load: 50, garmin: 50, build: null });
+  });
+});
+
+describe("nextWorkoutId", () => {
+  test("follows the rotation and wraps around", () => {
+    expect(nextWorkoutId([3, 1, 2], 3)).toBe(1);
+    expect(nextWorkoutId([3, 1, 2], 2)).toBe(3);
+  });
+
+  test("starts at the first workout without usable history", () => {
+    expect(nextWorkoutId([3, 1, 2], null)).toBe(3);
+    expect(nextWorkoutId([3, 1, 2], 99)).toBe(3);
+    expect(nextWorkoutId([], null)).toBeNull();
+  });
+});

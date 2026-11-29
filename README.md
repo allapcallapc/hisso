@@ -1,15 +1,12 @@
 # Hisso
 
-A mobile-first Flutter web + Android app for tracking lifts and progressive
-overload: what weight to log on the Garmin watch, and when to go up.
-Every request goes through a small backend (a Cloudflare Worker + D1, see
-`backend/`) over HTTPS, gated by a single shared passphrase entered once on
-the app's connect screen and then stored on-device. An MCP server
-(`mcp-server/`) exposes the same backend to LLM clients like Claude.
-
-> **Status: scaffold.** The app currently only lists/adds exercises, to
-> prove the app ↔ backend ↔ MCP wiring and the release/update pipeline.
-> The real workout features come next.
+A mobile-first Flutter web + Android app for home weight training with a
+Garmin watch: during a workout it shows the exact number to type on the
+watch, how to build it with your plates and dumbbells, and when to go up.
+Workouts mirror Garmin Connect (Claude copies them in through the MCP
+server). Every request goes through a small backend (a Cloudflare Worker +
+D1, see `backend/`) over HTTPS, gated by a single shared passphrase entered
+once on the app's connect screen and then stored on-device.
 
 ## Running locally
 
@@ -26,13 +23,16 @@ The connect screen pre-fills `http://127.0.0.1:8787` (from
 
 ## Project structure
 
-- `lib/models/` - `Exercise`
+- `lib/models/` - `Equipment`, `Workout`, and the plan/history types
 - `lib/services/` - `BackendConnection` (stores/tests the backend URL +
-  passphrase), `ExerciseService` (the only layer making data requests),
+  passphrase), `HissoService` (the only layer making data requests),
   `UpdateService` (in-app updates from GitHub Release APKs)
-- `lib/screens/` - Connect, Home
+- `lib/screens/` - Connect, Home (next workout), Workout (log sets),
+  Equipment, History
 - `backend/` - Cloudflare Worker (Hono) + D1; see `backend/README.md`
 - `mcp-server/` - MCP server Worker; see `mcp-server/README.md`
+
+See `CLAUDE.md` for how load, Garmin number and progression fit together.
 
 ## Installing on Android
 

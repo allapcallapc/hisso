@@ -20,6 +20,8 @@ function textOf(result: Awaited<ReturnType<Client['callTool']>>): string {
   return content[0].text;
 }
 
+type Call = { method: string; path: string; body: unknown };
+
 async function connect(fetchImpl: typeof fetch): Promise<Client> {
   const server = new McpServer({ name: 'hisso-test', version: '0.0.0' });
   registerHissoTools(server, new HissoClient({ backendUrl: 'https://hisso-api.example.com', passphrase: 'letmein', fetchImpl }));
@@ -32,44 +34,83 @@ async function connect(fetchImpl: typeof fetch): Promise<Client> {
 
 describe('Hisso MCP tools', () => {
   let client: Client;
+  let calls: Call[];
 
   beforeEach(async () => {
+    calls = [];
     client = await connect((async (url: string | URL, init?: RequestInit) => {
+      const parsed = new URL(String(url));
       const method = init?.method ?? 'GET';
-      if (new URL(String(url)).pathname !== '/exercises') return new Response('not found', { status: 404 });
-      if (method === 'POST') {
-        const { name } = JSON.parse((init?.body as string) ?? '{}') as { name: string };
-        return jsonResponse({ id: 2, name }, 201);
-      }
-      return jsonResponse([{ id: 1, name: 'Squat' }]);
+      calls.push({ method, path: parsed.pathname + parsed.search, body: init?.body ? JSON.parse(init.body as string) : undefined });
+      if (method === 'DELETE') return new Response(null, { status: 204 });
+      if (parsed.pathname === '/plan/next') return jsonResponse({ workout: { id: 1, name: 'Upper A' }, exercises: [] });
+      if (method === 'POST' || method === 'PUT') return jsonResponse({ id: 9, ...(JSON.parse(init?.body as string) as object) }, method === 'POST' ? 201 : 200);
+      return jsonResponse([]);
     }) as unknown as typeof fetch);
   });
 
-  it('exposes list_exercises and add_exercise', async () => {
+  it('exposes the full tool set', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['add_exercise', 'list_exercises']);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'delete_equipment',
+      'delete_workout',
+      'get_exercise_history',
+      'get_workout_plan',
+      'list_equipment',
+      'list_logged_exercises',
+      'list_workouts',
+      'save_equipment',
+      'save_workout',
+    ]);
   });
 
-  it('list_exercises returns the backend rows', async () => {
-    const result = await client.callTool({ name: 'list_exercises', arguments: {} });
-    expect(result.isError).toBeFalsy();
-    expect(JSON.parse(textOf(result))).toEqual([{ id: 1, name: 'Squat' }]);
+  it('save_workout creates without id and replaces with one', async () => {
+    const exercises = [{ name: 'Bench Press', sets: 3, targetReps: '8-12', equipmentId: 1 }];
+    const created = await client.callTool({ name: 'save_workout', arguments: { name: 'Upper A', exercises } });
+    expect(created.isError).toBeFalsy();
+    expect(JSON.parse(textOf(created))).toMatchObject({ id: 9, name: 'Upper A' });
+    await client.callTool({ name: 'save_workout', arguments: { id: 4, name: 'Upper A', exercises } });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /workouts', 'PUT /workouts/4']);
+    // The id is routed in the path, not sent in the body.
+    expect(calls[1].body).toEqual({ name: 'Upper A', exercises });
   });
 
-  it('add_exercise returns the created row', async () => {
-    const result = await client.callTool({ name: 'add_exercise', arguments: { name: 'Deadlift' } });
-    expect(result.isError).toBeFalsy();
-    expect(JSON.parse(textOf(result))).toEqual({ id: 2, name: 'Deadlift' });
-  });
-
-  it('add_exercise rejects an empty name before reaching the backend', async () => {
-    const result = await client.callTool({ name: 'add_exercise', arguments: { name: '' } });
+  it('save_equipment rejects an unknown kind before reaching the backend', async () => {
+    const result = await client.callTool({ name: 'save_equipment', arguments: { name: 'X', kind: 'kettle' } });
     expect(result.isError).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('save_equipment and delete tools hit the right routes', async () => {
+    await client.callTool({ name: 'save_equipment', arguments: { name: 'Bar', kind: 'barbell', barWeight: 45, plates: [{ weight: 25, pairs: 2 }] } });
+    const deleted = await client.callTool({ name: 'delete_equipment', arguments: { id: 2 } });
+    await client.callTool({ name: 'delete_workout', arguments: { id: 3 } });
+    expect(deleted.isError).toBeFalsy();
+    expect(JSON.parse(textOf(deleted))).toEqual({ ok: true });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /equipment', 'DELETE /equipment/2', 'DELETE /workouts/3']);
+  });
+
+  it('read tools hit the right routes', async () => {
+    const plan = await client.callTool({ name: 'get_workout_plan', arguments: {} });
+    expect(JSON.parse(textOf(plan))).toMatchObject({ workout: { name: 'Upper A' } });
+    await client.callTool({ name: 'get_workout_plan', arguments: { workoutId: 2 } });
+    await client.callTool({ name: 'list_equipment', arguments: {} });
+    await client.callTool({ name: 'list_workouts', arguments: {} });
+    await client.callTool({ name: 'list_logged_exercises', arguments: {} });
+    await client.callTool({ name: 'get_exercise_history', arguments: { exercise: 'Squat', limit: 3 } });
+    expect(calls.map((c) => c.path)).toEqual([
+      '/plan/next',
+      '/workouts/2/plan',
+      '/equipment',
+      '/workouts',
+      '/history/exercises',
+      '/history?exercise=Squat&limit=3',
+    ]);
   });
 
   it('turns backend errors into tool errors', async () => {
     const failing = await connect((async () => jsonResponse({ error: 'Unauthorized' }, 401)) as unknown as typeof fetch);
-    const result = await failing.callTool({ name: 'list_exercises', arguments: {} });
+    const result = await failing.callTool({ name: 'list_workouts', arguments: {} });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toBe('Unauthorized (HTTP 401)');
   });
@@ -78,7 +119,7 @@ describe('Hisso MCP tools', () => {
     const failing = await connect((async () => {
       throw new Error('network down');
     }) as unknown as typeof fetch);
-    const result = await failing.callTool({ name: 'add_exercise', arguments: { name: 'X' } });
+    const result = await failing.callTool({ name: 'list_equipment', arguments: {} });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('network down');
   });

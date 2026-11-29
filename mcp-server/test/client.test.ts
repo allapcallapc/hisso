@@ -6,72 +6,96 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function clientWith(fetchImpl: typeof fetch, backendUrl = 'https://hisso-api.example.com'): HissoClient {
-  return new HissoClient({ backendUrl, passphrase: 'letmein', fetchImpl });
+type Call = { url: string; init?: RequestInit };
+
+function clientWith(respond: (call: Call) => Response, backendUrl = 'https://hisso-api.example.com') {
+  const calls: Call[] = [];
+  const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+    const call = { url: String(url), init };
+    calls.push(call);
+    return respond(call);
+  });
+  const client = new HissoClient({ backendUrl, passphrase: 'letmein', fetchImpl: fetchImpl as unknown as typeof fetch });
+  return { client, calls };
 }
 
 describe('HissoClient', () => {
-  it('sends the passphrase as a bearer token', async () => {
-    const fetchImpl = vi.fn(async (_url: string | URL, init?: RequestInit) => {
-      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer letmein');
-      return jsonResponse([]);
-    });
-    await clientWith(fetchImpl as unknown as typeof fetch).listExercises();
-    expect(fetchImpl).toHaveBeenCalledOnce();
+  it('sends the passphrase as a bearer token and strips a trailing slash', async () => {
+    const { client, calls } = clientWith(() => jsonResponse([]), 'https://hisso-api.example.com/');
+    await client.listEquipment();
+    expect(calls[0].url).toBe('https://hisso-api.example.com/equipment');
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe('Bearer letmein');
   });
 
-  it('strips a trailing slash from the backend URL', async () => {
-    const fetchImpl = vi.fn(async (url: string | URL) => {
-      expect(String(url)).toBe('https://hisso-api.example.com/exercises');
-      return jsonResponse([]);
-    });
-    await clientWith(fetchImpl as unknown as typeof fetch, 'https://hisso-api.example.com/').listExercises();
+  it('saveEquipment POSTs without id and PUTs with one', async () => {
+    const { client, calls } = clientWith(() => jsonResponse({ id: 1 }));
+    await client.saveEquipment({ name: 'Bar', kind: 'barbell', barWeight: 45, plates: [] });
+    await client.saveEquipment({ name: 'Bar', kind: 'bodyweight' }, 7);
+    expect(calls.map((c) => `${c.init?.method} ${new URL(c.url).pathname}`)).toEqual([
+      'POST /equipment',
+      'PUT /equipment/7',
+    ]);
+    expect(JSON.parse(calls[0].init?.body as string)).toMatchObject({ name: 'Bar', barWeight: 45 });
   });
 
-  it('listExercises parses the returned rows', async () => {
-    const rows = [{ id: 1, name: 'Squat' }];
-    const fetchImpl = vi.fn(async () => jsonResponse(rows));
-    expect(await clientWith(fetchImpl as unknown as typeof fetch).listExercises()).toEqual(rows);
+  it('saveWorkout POSTs without id and PUTs with one', async () => {
+    const { client, calls } = clientWith(() => jsonResponse({ id: 1 }));
+    await client.saveWorkout({ name: 'Upper A', exercises: [] });
+    await client.saveWorkout({ name: 'Upper A', exercises: [] }, 3);
+    expect(calls.map((c) => `${c.init?.method} ${new URL(c.url).pathname}`)).toEqual([
+      'POST /workouts',
+      'PUT /workouts/3',
+    ]);
   });
 
-  it('listExercises throws HissoApiError with the server message', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ error: 'Unauthorized' }, 401));
-    await expect(clientWith(fetchImpl as unknown as typeof fetch).listExercises()).rejects.toMatchObject({
-      message: 'Unauthorized',
-      status: 401,
+  it('deletes resolve to undefined on 204', async () => {
+    const { client, calls } = clientWith(() => new Response(null, { status: 204 }));
+    expect(await client.deleteEquipment(2)).toBeUndefined();
+    expect(await client.deleteWorkout(3)).toBeUndefined();
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/equipment/2', '/workouts/3']);
+  });
+
+  it('getPlan uses the next-workout route without an id', async () => {
+    const { client, calls } = clientWith(() => jsonResponse({ workout: {}, exercises: [] }));
+    await client.getPlan();
+    await client.getPlan(4);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/plan/next', '/workouts/4/plan']);
+  });
+
+  it('history encodes the exercise name and optional limit', async () => {
+    const { client, calls } = clientWith(() => jsonResponse([]));
+    await client.getHistory('Bench Press', 5);
+    await client.listLoggedExercises();
+    const url = new URL(calls[0].url);
+    expect(url.pathname).toBe('/history');
+    expect(url.searchParams.get('exercise')).toBe('Bench Press');
+    expect(url.searchParams.get('limit')).toBe('5');
+    expect(new URL(calls[1].url).pathname).toBe('/history/exercises');
+  });
+
+  it('throws HissoApiError with the server message', async () => {
+    const { client } = clientWith(() => jsonResponse({ error: 'That name is already used.' }, 409));
+    await expect(client.saveWorkout({ name: 'X', exercises: [] })).rejects.toMatchObject({
+      message: 'That name is already used.',
+      status: 409,
     });
   });
 
-  it('addExercise POSTs the name and returns the created row', async () => {
-    const fetchImpl = vi.fn(async (_url: string | URL, init?: RequestInit) => {
-      expect(init?.method).toBe('POST');
-      expect(JSON.parse(init?.body as string)).toEqual({ name: 'Deadlift' });
-      return jsonResponse({ id: 2, name: 'Deadlift' }, 201);
-    });
-    expect(await clientWith(fetchImpl as unknown as typeof fetch).addExercise('Deadlift')).toEqual({
-      id: 2,
-      name: 'Deadlift',
-    });
-  });
-
-  it('addExercise includes status, URL and body for non-JSON errors', async () => {
-    const fetchImpl = vi.fn(async () => new Response('error code: 1042', { status: 404 }));
-    const error = await clientWith(fetchImpl as unknown as typeof fetch)
-      .addExercise('X')
-      .catch((e: unknown) => e);
+  it('includes status, URL and body for non-JSON errors', async () => {
+    const { client } = clientWith(() => new Response('error code: 1042', { status: 404 }));
+    const error = await client.listWorkouts().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(HissoApiError);
-    expect((error as HissoApiError).status).toBe(404);
-    expect((error as HissoApiError).message).toContain('Could not add the exercise.');
+    expect((error as HissoApiError).message).toContain('Could not load workouts.');
     expect((error as HissoApiError).message).toContain('error code: 1042');
   });
 
   it('health is true on 200, false on error status or network failure', async () => {
-    expect(await clientWith((async () => jsonResponse({ ok: true })) as unknown as typeof fetch).health()).toBe(true);
-    expect(await clientWith((async () => jsonResponse({}, 401)) as unknown as typeof fetch).health()).toBe(false);
+    expect(await clientWith(() => jsonResponse({ ok: true })).client.health()).toBe(true);
+    expect(await clientWith(() => jsonResponse({}, 401)).client.health()).toBe(false);
     expect(
-      await clientWith((async () => {
+      await clientWith(() => {
         throw new Error('down');
-      }) as unknown as typeof fetch).health(),
+      }).client.health(),
     ).toBe(false);
   });
 });

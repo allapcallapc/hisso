@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 
 /// Holds the connected backend's URL + passphrase (see the root
 /// CLAUDE.md's "Auth model") - stored locally on this device only, never
-/// baked into a build. [ExerciseService] reads [url]/[authHeaders] from
+/// baked into a build. [HissoService] reads [url]/[authHeaders] from
 /// this to make requests; screens watch [isConnected] to decide between
 /// showing the connect screen and the rest of the app.
 class BackendConnection with ChangeNotifier {

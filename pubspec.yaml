@@ -20,6 +20,8 @@ dependencies:
   # Locates a cache dir to download the update APK into - see
   # lib/services/update_service.dart.
   path_provider: ^2.1.1
+  # Keeps the screen on during a workout - see lib/screens/workout_screen.dart.
+  wakelock_plus: ^1.2.0
 
 dev_dependencies:
   flutter_test:

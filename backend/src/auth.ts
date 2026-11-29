@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import type { Bindings } from "./types";
+import type { Bindings } from "./bindings";
 
 // Plain `===` on secrets short-circuits on the first differing byte, which
 // leaks a timing signal proportional to how many leading bytes matched.
