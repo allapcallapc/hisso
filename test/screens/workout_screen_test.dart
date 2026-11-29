@@ -151,5 +151,14 @@ void main() {
     final put = requests.lastWhere((r) => r.method == 'PUT');
     expect(jsonDecode(put.body), {'exerciseName': 'Air Squat', 'setNumber': 2, 'load': 11.0, 'status': 'keep'});
     expect(find.text('11 ='), findsOneWidget);
+  testWidgets('status buttons read down, keep, up from left to right', (tester) async {
+    await pumpWorkout(tester);
+    await tester.tap(find.byKey(const Key('set-1')).first);
+    await tester.pumpAndSettle();
+
+    final down = tester.getCenter(find.byKey(const Key('status-down'))).dx;
+    final keep = tester.getCenter(find.byKey(const Key('status-keep'))).dx;
+    final up = tester.getCenter(find.byKey(const Key('status-up'))).dx;
+    expect(down < keep && keep < up, isTrue);
   });
 }

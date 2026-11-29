@@ -322,6 +322,8 @@ class LogSetSheet extends StatefulWidget {
 }
 
 class _LogSetSheetState extends State<LogSetSheet> {
+  static const _statusOrder = [SetStatus.down, SetStatus.keep, SetStatus.up];
+
   late double _load = widget.initialLoad;
   late final _controller = TextEditingController(text: formatWeight(widget.initialLoad));
 
@@ -423,11 +425,12 @@ class _LogSetSheetState extends State<LogSetSheet> {
                 onChanged: (_) => setState(() {}),
               ),
             const SizedBox(height: 20),
+            // Left to right like a scale: down, keep, up.
             Row(
               children: [
-                for (final status in SetStatus.values) ...[
+                for (final status in _statusOrder) ...[
                   Expanded(child: _statusButton(context, status)),
-                  if (status != SetStatus.values.last) const SizedBox(width: 8),
+                  if (status != _statusOrder.last) const SizedBox(width: 8),
                 ],
               ],
             ),
