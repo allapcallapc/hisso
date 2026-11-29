@@ -85112,7 +85112,7 @@ A.wJ.prototype={
 al(){return new A.Ct(new A.tX(B.lh,$.al()))}}
 A.Ct.prototype={
 gG0(){var s=this.d
-if(s===$)s=this.d=new A.tX(new A.cB("",B.lj,B.bg),$.al())
+if(s===$)s=this.d=new A.tX(new A.cB("https://hisso-api-staging.25sixela25.workers.dev",B.lj,B.bg),$.al())
 return s},
 l(){var s=this.gG0(),r=$.al()
 s.n$=r
