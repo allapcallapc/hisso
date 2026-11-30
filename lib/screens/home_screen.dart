@@ -128,6 +128,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 case 'history':
                   _open(HistoryScreen(service: _service));
                 case 'disconnect':
+                  // An open workout belongs to this backend.
+                  _activeWorkout.clear();
                   context.read<BackendConnection>().disconnect();
               }
             },

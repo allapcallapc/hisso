@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisso/screens/workout_screen.dart';
+import 'package:hisso/services/active_workout.dart';
 import 'package:hisso/services/backend_connection.dart';
 import 'package:hisso/services/hisso_service.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +12,9 @@ import 'package:http/testing.dart';
 
 import '../support/fake_secure_storage_platform.dart';
 import '../support/fixtures.dart';
+
+// planJson(): Squat (2 sets, barbell, suggests 78), Curl (1 set, dumbbells
+// x2, suggests 12 -> 24 on Garmin), Air Squat (2 sets, bodyweight).
 
 void main() {
   late List<http.Request> requests;
@@ -20,7 +24,19 @@ void main() {
     requests = [];
   });
 
-  Future<void> pumpWorkout(WidgetTester tester, {List<Map<String, Object>> resumedSets = const []}) async {
+  Map<String, Object?> lastPut() =>
+      jsonDecode(requests.lastWhere((r) => r.method == 'PUT').body) as Map<String, Object?>;
+
+  Future<void> pumpWorkout(
+    WidgetTester tester, {
+    List<Map<String, Object>> resumedSets = const [],
+    ActiveWorkoutStore? activeWorkout,
+  }) async {
+    // A phone-sized screen.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
     final connection = BackendConnection();
     await connection.loadStored();
     await connection.connect(url: 'https://example.com', passphrase: 'letmein');
@@ -42,125 +58,160 @@ void main() {
       }),
     );
     await tester.pumpWidget(MaterialApp(
-      home: WorkoutScreen(service: service, workoutId: 1, keepScreenOn: false),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: FilledButton(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => WorkoutScreen(
+                  service: service,
+                  workoutId: 1,
+                  keepScreenOn: false,
+                  activeWorkout: activeWorkout,
+                ),
+              )),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
     ));
+    await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('starts a session and shows each exercise with its Garmin number', (tester) async {
+  testWidgets('starts on the first set with its Garmin number and plates', (tester) async {
     await pumpWorkout(tester);
 
     expect(requests.map((r) => '${r.method} ${r.url.path}'), ['POST /sessions', 'GET /workouts/1/plan']);
     expect(requests[1].url.queryParameters['session'], '5');
-    expect(find.text('Upper A'), findsOneWidget);
+    expect(find.text('Squat'), findsWidgets);
+    expect(find.text('Set 1 of 2 · 8-12'), findsOneWidget);
     expect(find.text('78'), findsOneWidget);
     expect(find.text('25 per side (bar 28)'), findsOneWidget);
-    expect(find.text('24'), findsOneWidget); // 2 x 12 lb dumbbells
-    expect(find.text('2 × 12 (Dumbbells)'), findsOneWidget);
     expect(find.textContaining('Last ('), findsOneWidget);
+    expect(find.byKey(const Key('strip-2')), findsOneWidget);
   });
 
-  testWidgets('a resumed session brings back the sets already logged', (tester) async {
-    await pumpWorkout(tester, resumedSets: [
-      {'exerciseName': 'Squat', 'setNumber': 1, 'load': 88, 'status': 'up'},
-    ]);
-
-    expect(find.text('88 ↑'), findsOneWidget);
-    // The next set starts from the resumed one.
-    await tester.tap(find.byKey(const Key('set-2')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('status-keep')));
-    await tester.pumpAndSettle();
-    expect(jsonDecode(requests.lastWhere((r) => r.method == 'PUT').body)['load'], 88.0);
-  });
-
-  testWidgets('logs a set with a stepped weight and a status', (tester) async {
+  testWidgets('a status tap logs the set and moves on, keeping the weight', (tester) async {
     await pumpWorkout(tester);
 
-    await tester.tap(find.byKey(const Key('set-1')).first);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('sheet-garmin-weight')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('load-up')));
+    await tester.tap(find.byKey(const Key('panel-load-up')));
     await tester.pump();
     expect(find.text('25 + 5 per side (bar 28)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('status-up')));
     await tester.pumpAndSettle();
+    expect(lastPut(), {'exerciseName': 'Squat', 'setNumber': 1, 'load': 88.0, 'status': 'up'});
 
-    final put = requests.lastWhere((r) => r.method == 'PUT');
-    expect(put.url.path, '/sessions/5/sets');
-    expect(jsonDecode(put.body), {'exerciseName': 'Squat', 'setNumber': 1, 'load': 88.0, 'status': 'up'});
-    expect(find.text('88 ↑'), findsOneWidget);
-  });
-
-  testWidgets('the next set starts from the previous set, and a set can be removed', (tester) async {
-    await pumpWorkout(tester);
-
-    await tester.tap(find.byKey(const Key('set-1')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('load-up')));
+    // Set 2 of the same exercise, same weight.
+    expect(find.text('Set 2 of 2 · 8-12'), findsOneWidget);
+    expect(find.text('88'), findsOneWidget);
+    expect(find.text('1: 88 ↑'), findsOneWidget);
     await tester.tap(find.byKey(const Key('status-keep')));
     await tester.pumpAndSettle();
+    expect(lastPut(), {'exerciseName': 'Squat', 'setNumber': 2, 'load': 88.0, 'status': 'keep'});
 
-    await tester.tap(find.byKey(const Key('set-2')).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('status-keep')));
-    await tester.pumpAndSettle();
-    expect(jsonDecode(requests.lastWhere((r) => r.method == 'PUT').body)['load'], 88.0);
-
-    await tester.tap(find.text('88 =').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Remove this set'));
-    await tester.pumpAndSettle();
-    expect(requests.last.method, 'DELETE');
-    expect(find.text('88 ='), findsOneWidget);
-  });
-
-  testWidgets('a bodyweight exercise can log added weight for the next set', (tester) async {
-    // A phone-height screen so the third exercise's set chips are tappable.
-    tester.view.physicalSize = const Size(800, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await pumpWorkout(tester);
-
-    // Set 1 at bodyweight.
-    await tester.scrollUntilVisible(find.text('Air Squat'), 200);
-    final airSquatSet1 = find.descendant(
-      of: find.ancestor(of: find.text('Air Squat'), matching: find.byType(Card)),
-      matching: find.byKey(const Key('set-1')),
-    );
-    await tester.ensureVisible(airSquatSet1);
-    await tester.tap(airSquatSet1);
-    await tester.pumpAndSettle();
-    expect(find.text('Added weight (lb)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('status-up')));
-    await tester.pumpAndSettle();
-    expect(find.text('BW ↑'), findsOneWidget);
-
-    // Set 2 with a plate held on the chest.
-    final airSquatSet2 = find.descendant(
-      of: find.ancestor(of: find.text('Air Squat'), matching: find.byType(Card)),
-      matching: find.byKey(const Key('set-2')),
-    );
-    await tester.ensureVisible(airSquatSet2);
-    await tester.tap(airSquatSet2);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('load-field')), '11');
-    await tester.tap(find.byKey(const Key('status-keep')));
-    await tester.pumpAndSettle();
-
-    final put = requests.lastWhere((r) => r.method == 'PUT');
-    expect(jsonDecode(put.body), {'exerciseName': 'Air Squat', 'setNumber': 2, 'load': 11.0, 'status': 'keep'});
-    expect(find.text('11 ='), findsOneWidget);
+    // Then the next exercise, at its own suggestion.
+    expect(find.text('Set 1 of 1 · 10'), findsOneWidget);
+    expect(find.text('24'), findsOneWidget); // 2 x 12 lb
+    expect(find.text('2 × 12 (Dumbbells)'), findsOneWidget);
   });
 
   testWidgets('status buttons read down, keep, up from left to right', (tester) async {
     await pumpWorkout(tester);
-    await tester.tap(find.byKey(const Key('set-1')).first);
-    await tester.pumpAndSettle();
 
     final down = tester.getCenter(find.byKey(const Key('status-down'))).dx;
     final keep = tester.getCenter(find.byKey(const Key('status-keep'))).dx;
     final up = tester.getCenter(find.byKey(const Key('status-up'))).dx;
     expect(down < keep && keep < up, isTrue);
+  });
+
+  testWidgets('a resumed session picks up at the next set to do', (tester) async {
+    await pumpWorkout(tester, resumedSets: [
+      {'exerciseName': 'Squat', 'setNumber': 1, 'load': 88, 'status': 'up'},
+    ]);
+
+    expect(find.text('Set 2 of 2 · 8-12'), findsOneWidget);
+    expect(find.text('88'), findsOneWidget);
+  });
+
+  testWidgets('the strip jumps to another exercise', (tester) async {
+    await pumpWorkout(tester);
+
+    await tester.tap(find.byKey(const Key('strip-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Set 1 of 1 · 10'), findsOneWidget);
+  });
+
+  testWidgets('a logged set can be fixed, or removed to redo it', (tester) async {
+    await pumpWorkout(tester);
+    await tester.tap(find.byKey(const Key('status-up')));
+    await tester.pumpAndSettle();
+
+    // Fix: wrong status.
+    await tester.tap(find.byKey(const Key('logged-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sheet-status-down')));
+    await tester.pumpAndSettle();
+    expect(lastPut(), {'exerciseName': 'Squat', 'setNumber': 1, 'load': 78.0, 'status': 'down'});
+    expect(find.text('1: 78 ↓'), findsOneWidget);
+
+    // Remove: that set is next again.
+    await tester.tap(find.byKey(const Key('logged-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove this set'));
+    await tester.pumpAndSettle();
+    expect(requests.last.method, 'DELETE');
+    expect(find.text('Set 1 of 2 · 8-12'), findsOneWidget);
+  });
+
+  testWidgets('a bodyweight exercise takes an optional added weight', (tester) async {
+    await pumpWorkout(tester);
+    await tester.tap(find.byKey(const Key('strip-2')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Added weight (lb)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('status-up')));
+    await tester.pumpAndSettle();
+    expect(lastPut(), {'exerciseName': 'Air Squat', 'setNumber': 1, 'load': 0.0, 'status': 'up'});
+    expect(find.text('1: BW ↑'), findsOneWidget);
+
+    // Set 2 with a plate on the chest; nonsense isn't accepted.
+    await tester.enterText(find.byKey(const Key('panel-load-field')), 'abc');
+    await tester.pump();
+    expect(find.text('Enter a weight in lb'), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('status-keep'))).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('panel-load-field')), '11');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('status-keep')));
+    await tester.pumpAndSettle();
+    expect(lastPut(), {'exerciseName': 'Air Squat', 'setNumber': 2, 'load': 11.0, 'status': 'keep'});
+  });
+
+  testWidgets('logging every set shows the end, and Finish forgets the open workout', (tester) async {
+    final active = ActiveWorkoutStore();
+    await pumpWorkout(tester, activeWorkout: active);
+    expect(await active.load(), 1);
+
+    // Squat x2, Curl x1, Air Squat x2.
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.byKey(const Key('status-keep')));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Workout complete'), findsOneWidget);
+
+    await tester.tap(find.text('Finish workout'));
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+    expect(await active.load(), isNull);
+  });
+
+  testWidgets('backing out also forgets the open workout', (tester) async {
+    final active = ActiveWorkoutStore();
+    await pumpWorkout(tester, activeWorkout: active);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(await active.load(), isNull);
   });
 }
