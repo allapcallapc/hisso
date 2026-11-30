@@ -2,12 +2,10 @@ import '../models/equipment.dart';
 import '../models/plan.dart';
 import 'loads.dart';
 
-/// A weight without a pointless ".0": 45 -> "45", 2.5 -> "2.5".
+/// A weight without pointless zeros: 45 -> "45", 2.5 -> "2.5", 2.75 -> "2.75".
 String formatWeight(double weight) {
-  final rounded = (weight * 10).round() / 10;
-  return rounded == rounded.roundToDouble()
-      ? rounded.toInt().toString()
-      : rounded.toStringAsFixed(1);
+  final fixed = ((weight * 100).round() / 100).toStringAsFixed(2);
+  return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
 /// How to build [load] with the exercise's equipment, in words; null when

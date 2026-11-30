@@ -58,6 +58,26 @@ describe("barbell", () => {
   });
 });
 
+describe("kilogram plates in pounds", () => {
+  const kgPlates = [
+    { weight: 44, pairs: 1 },
+    { weight: 22, pairs: 1 },
+    { weight: 11, pairs: 1 },
+    { weight: 5.5, pairs: 1 },
+    { weight: 2.75, pairs: 1 },
+  ];
+
+  test("2.75 lb plates add up exactly", () => {
+    const loads = barbellLoads(17, kgPlates);
+    expect(loads.slice(0, 4)).toEqual([17, 22.5, 28, 33.5]);
+    expect(loads.at(-1)).toBe(17 + 2 * 85.25);
+  });
+
+  test("builds 22.5 with one 2.75 per side", () => {
+    expect(buildBarbell(22.5, 17, kgPlates)).toEqual({ bar: 17, perSide: [2.75] });
+  });
+});
+
 describe("loadsFor", () => {
   test("weights are deduplicated and sorted", () => {
     expect(loadsFor(dumbbells)).toEqual([2, 3, 5, 8, 10, 12, 30]);

@@ -35,8 +35,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Not "github-pages": GitHub creates that environment when Pages is
+    # switched on and only lets the gh-pages branch deploy to it, while this
+    # job runs from main (called by release-please.yml). The gh-pages push
+    # below is what actually publishes.
     environment:
-      name: github-pages
+      name: web-production
       url: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
 
     steps:

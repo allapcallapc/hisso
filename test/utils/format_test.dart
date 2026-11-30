@@ -14,6 +14,9 @@ void main() {
     expect(formatWeight(45), '45');
     expect(formatWeight(2.5), '2.5');
     expect(formatWeight(116.0), '116');
+    expect(formatWeight(2.75), '2.75');
+    expect(formatWeight(22.5), '22.5');
+    expect(formatWeight(100), '100');
   });
 
   group('describeBuild', () {
