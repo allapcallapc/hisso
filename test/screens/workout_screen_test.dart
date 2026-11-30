@@ -67,7 +67,7 @@ void main() {
 
     expect(find.text('88 ↑'), findsOneWidget);
     // The next set starts from the resumed one.
-    await tester.tap(find.byKey(const Key('set-2')));
+    await tester.tap(find.byKey(const Key('set-2')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('status-keep')));
     await tester.pumpAndSettle();
@@ -101,7 +101,7 @@ void main() {
     await tester.tap(find.byKey(const Key('status-keep')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('set-2')));
+    await tester.tap(find.byKey(const Key('set-2')).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('status-keep')));
     await tester.pumpAndSettle();
@@ -113,5 +113,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.last.method, 'DELETE');
     expect(find.text('88 ='), findsOneWidget);
+  });
+
+  testWidgets('a bodyweight exercise can log added weight for the next set', (tester) async {
+    // A phone-height screen so the third exercise's set chips are tappable.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpWorkout(tester);
+
+    // Set 1 at bodyweight.
+    await tester.scrollUntilVisible(find.text('Air Squat'), 200);
+    final airSquatSet1 = find.descendant(
+      of: find.ancestor(of: find.text('Air Squat'), matching: find.byType(Card)),
+      matching: find.byKey(const Key('set-1')),
+    );
+    await tester.ensureVisible(airSquatSet1);
+    await tester.tap(airSquatSet1);
+    await tester.pumpAndSettle();
+    expect(find.text('Added weight (lb)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('status-up')));
+    await tester.pumpAndSettle();
+    expect(find.text('BW ↑'), findsOneWidget);
+
+    // Set 2 with a plate held on the chest.
+    final airSquatSet2 = find.descendant(
+      of: find.ancestor(of: find.text('Air Squat'), matching: find.byType(Card)),
+      matching: find.byKey(const Key('set-2')),
+    );
+    await tester.ensureVisible(airSquatSet2);
+    await tester.tap(airSquatSet2);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('load-field')), '11');
+    await tester.tap(find.byKey(const Key('status-keep')));
+    await tester.pumpAndSettle();
+
+    final put = requests.lastWhere((r) => r.method == 'PUT');
+    expect(jsonDecode(put.body), {'exerciseName': 'Air Squat', 'setNumber': 2, 'load': 11.0, 'status': 'keep'});
+    expect(find.text('11 ='), findsOneWidget);
   });
 }

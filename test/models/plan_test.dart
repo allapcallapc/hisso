@@ -16,6 +16,7 @@ void main() {
     expect(squat.last?.sets.single.status, SetStatus.keep);
     expect(squat.last?.topLoad, 78);
     expect(plan.exercises[1].last, isNull);
+    expect(plan.exercises[2].isBodyweight, isTrue);
   });
 
   test('garminFor counts both dumbbells when garminCount is 2', () {

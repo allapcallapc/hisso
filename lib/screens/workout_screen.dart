@@ -279,7 +279,7 @@ class _SetChip extends StatelessWidget {
       avatar: set == null ? null : Icon(_icon(set.status), size: 18),
       label: Text(set == null
           ? 'Set $setNumber'
-          : '${formatWeight(set.load)} ${set.status.symbol}'),
+          : '${formatLoad(set.load)} ${set.status.symbol}'),
       onPressed: onTap,
     );
   }
@@ -346,7 +346,6 @@ class _LogSetSheetState extends State<LogSetSheet> {
   }
 
   double get _currentLoad {
-    if (widget.planned.isBodyweight) return 0;
     if (_loads.isNotEmpty) return _load;
     return double.tryParse(_controller.text.trim().replaceAll(',', '.')) ?? 0;
   }
@@ -379,7 +378,7 @@ class _LogSetSheetState extends State<LogSetSheet> {
             Text('${planned.exercise.name} · set ${widget.setNumber}',
                 style: theme.textTheme.titleMedium),
             const SizedBox(height: 16),
-            if (!planned.isBodyweight && _loads.isNotEmpty)
+            if (_loads.isNotEmpty)
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -410,11 +409,17 @@ class _LogSetSheetState extends State<LogSetSheet> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(build, textAlign: TextAlign.center),
               ),
-            if (!planned.isBodyweight && _loads.isEmpty)
+            // Bodyweight exercises can still be loaded (e.g. a plate held on
+            // the chest), so they get a free weight field - 0 = bodyweight.
+            if (_loads.isEmpty)
               TextField(
+                key: const Key('load-field'),
                 controller: _controller,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Weight (lb)'),
+                decoration: InputDecoration(
+                  labelText: planned.isBodyweight ? 'Added weight (lb)' : 'Weight (lb)',
+                  helperText: planned.isBodyweight ? '0 = bodyweight only' : null,
+                ),
                 onChanged: (_) => setState(() {}),
               ),
             const SizedBox(height: 20),
