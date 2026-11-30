@@ -6,8 +6,8 @@ import '../models/plan.dart';
 /// `buildBarbell` in backend/src/loads.ts (the backend does this for the
 /// suggested load; the app needs it for loads stepped to in the set sheet).
 BarbellBuild? buildBarbell(double total, double barWeight, List<PlatePair> plates) {
-  // Tenths of a pound, so 2.5 lb plates don't drift.
-  int units(double lb) => (lb * 10).round();
+  // Hundredths of a pound, so 2.5 or 2.75 lb plates don't drift.
+  int units(double lb) => (lb * 100).round();
   final sideTimesTwo = units(total) - units(barWeight);
   if (sideTimesTwo < 0 || sideTimesTwo.isOdd) return null;
   final target = sideTimesTwo ~/ 2;
