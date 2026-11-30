@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The logo's background (AppColors.ink in lib/theme/app_colors.dart),
+         so the window behind Flutter's first frame doesn't flash white.
+         Not in colors.xml: flutter_launcher_icons generates that one. -->
+    <color name="hisso_ink">#0B0909</color>
+</resources>

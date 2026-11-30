@@ -20,13 +20,8 @@ class HissoApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Hisso',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          // Seeded from the logo's rust-red background.
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFB4442B)),
-          useMaterial3: true,
-          scaffoldBackgroundColor: AppColors.background,
-        ),
-        themeMode: ThemeMode.light,
+        // Dark only: the palette is built around the logo's near-black.
+        theme: AppColors.theme,
         home: const _Root(),
       ),
     );

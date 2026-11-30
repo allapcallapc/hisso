@@ -40,6 +40,11 @@ flutter:
 flutter_launcher_icons:
   android: true
   image_path: "assets/logo.png"
+  # Android 8+ masks launcher icons to the device's shape (circle,
+  # squircle...): the mark alone, small enough to stay inside the mask's
+  # safe zone, over the logo's background color.
+  adaptive_icon_background: "#0B0909"
+  adaptive_icon_foreground: "assets/logo_foreground.png"
   min_sdk_android: 21
   web:
     generate: true
@@ -47,5 +52,5 @@ flutter_launcher_icons:
     # Must match web/manifest.json's background_color/theme_color -
     # flutter_launcher_icons overwrites those fields on every run, so a
     # mismatch here silently clobbers the PWA's brand color.
-    background_color: "#B4442B"
-    theme_color: "#B4442B"
+    background_color: "#0B0909"
+    theme_color: "#0B0909"

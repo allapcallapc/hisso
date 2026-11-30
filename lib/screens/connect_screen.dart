@@ -72,11 +72,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    Icons.fitness_center,
-                    size: 56,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
+                  // Same background as the page, so only the mark shows.
+                  Image.asset('assets/logo.png', height: 120),
                   const SizedBox(height: 12),
                   Text(
                     'Connect to your Hisso backend',
