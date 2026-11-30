@@ -18,6 +18,18 @@ void main() {
     expect(buildBarbell(28, 28, plates)?.perSide, isEmpty);
   });
 
+  test('kilogram plates (2.75 lb) add up exactly', () {
+    const kgPlates = [
+      PlatePair(weight: 44, pairs: 1),
+      PlatePair(weight: 22, pairs: 1),
+      PlatePair(weight: 11, pairs: 1),
+      PlatePair(weight: 5.5, pairs: 1),
+      PlatePair(weight: 2.75, pairs: 1),
+    ];
+    expect(buildBarbell(22.5, 17, kgPlates)?.perSide, [2.75]);
+    expect(buildBarbell(116, 17, kgPlates)?.perSide, [44, 5.5]);
+  });
+
   test('null when the total is below the bar or off by an odd amount', () {
     expect(buildBarbell(20, 28, plates), isNull);
     expect(buildBarbell(29, 28, plates), isNull);

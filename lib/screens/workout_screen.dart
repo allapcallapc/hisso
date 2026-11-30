@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../models/plan.dart';
+import '../services/active_workout.dart';
 import '../services/hisso_service.dart';
 import '../utils/format.dart';
 
@@ -14,6 +15,7 @@ class WorkoutScreen extends StatefulWidget {
     required this.service,
     required this.workoutId,
     this.keepScreenOn = true,
+    this.activeWorkout,
   });
 
   final HissoService service;
@@ -21,6 +23,10 @@ class WorkoutScreen extends StatefulWidget {
 
   /// Keeps the display awake for the workout (off in tests: no plugin there).
   final bool keepScreenOn;
+
+  /// Remembers that this workout is open, so relaunching the app mid-workout
+  /// comes back here (see HomeScreen); forgotten when the user backs out.
+  final ActiveWorkoutStore? activeWorkout;
 
   @override
   State<WorkoutScreen> createState() => _WorkoutScreenState();
@@ -38,6 +44,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   void initState() {
     super.initState();
     if (widget.keepScreenOn) _setWakelock(true);
+    widget.activeWorkout?.save(widget.workoutId);
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
@@ -130,6 +137,17 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
+    // Leaving on purpose (back) ends "this workout is open"; the app being
+    // killed in the background doesn't, so relaunching comes back here.
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) widget.activeWorkout?.clear();
+      },
+      child: _buildScaffold(context, plan),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context, WorkoutPlan? plan) {
     return Scaffold(
       appBar: AppBar(title: Text(plan?.workout.name ?? 'Workout')),
       body: plan != null
@@ -279,7 +297,7 @@ class _SetChip extends StatelessWidget {
       avatar: set == null ? null : Icon(_icon(set.status), size: 18),
       label: Text(set == null
           ? 'Set $setNumber'
-          : '${formatWeight(set.load)} ${set.status.symbol}'),
+          : '${formatLoad(set.load)} ${set.status.symbol}'),
       onPressed: onTap,
     );
   }
@@ -348,7 +366,6 @@ class _LogSetSheetState extends State<LogSetSheet> {
   }
 
   double get _currentLoad {
-    if (widget.planned.isBodyweight) return 0;
     if (_loads.isNotEmpty) return _load;
     return double.tryParse(_controller.text.trim().replaceAll(',', '.')) ?? 0;
   }
@@ -381,7 +398,7 @@ class _LogSetSheetState extends State<LogSetSheet> {
             Text('${planned.exercise.name} · set ${widget.setNumber}',
                 style: theme.textTheme.titleMedium),
             const SizedBox(height: 16),
-            if (!planned.isBodyweight && _loads.isNotEmpty)
+            if (_loads.isNotEmpty)
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -412,11 +429,17 @@ class _LogSetSheetState extends State<LogSetSheet> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(build, textAlign: TextAlign.center),
               ),
-            if (!planned.isBodyweight && _loads.isEmpty)
+            // Bodyweight exercises can still be loaded (e.g. a plate held on
+            // the chest), so they get a free weight field - 0 = bodyweight.
+            if (_loads.isEmpty)
               TextField(
+                key: const Key('load-field'),
                 controller: _controller,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Weight (lb)'),
+                decoration: InputDecoration(
+                  labelText: planned.isBodyweight ? 'Added weight (lb)' : 'Weight (lb)',
+                  helperText: planned.isBodyweight ? '0 = bodyweight only' : null,
+                ),
                 onChanged: (_) => setState(() {}),
               ),
             const SizedBox(height: 20),

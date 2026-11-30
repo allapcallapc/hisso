@@ -14,6 +14,9 @@ void main() {
     expect(formatWeight(45), '45');
     expect(formatWeight(2.5), '2.5');
     expect(formatWeight(116.0), '116');
+    expect(formatWeight(2.75), '2.75');
+    expect(formatWeight(22.5), '22.5');
+    expect(formatWeight(100), '100');
   });
 
   group('describeBuild', () {
@@ -47,8 +50,9 @@ void main() {
       describeSets(const [
         LoggedSet(setNumber: 1, load: 78, status: SetStatus.up),
         LoggedSet(setNumber: 2, load: 82.5, status: SetStatus.down),
+        LoggedSet(setNumber: 3, load: 0, status: SetStatus.keep),
       ]),
-      '78 ↑ · 82.5 ↓',
+      '78 ↑ · 82.5 ↓ · BW =',
     );
   });
 

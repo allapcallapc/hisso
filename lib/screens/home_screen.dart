@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../models/plan.dart';
 import '../models/workout.dart';
+import '../services/active_workout.dart';
 import '../services/backend_connection.dart';
 import '../services/hisso_service.dart';
 import '../services/update_service.dart';
@@ -42,6 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
     httpClient: widget.httpClientOverride,
   );
 
+  final _activeWorkout = ActiveWorkoutStore();
+
   WorkoutPlan? _next;
   List<Workout> _workouts = const [];
   bool _loading = true;
@@ -51,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resumeActiveWorkout());
     if (widget.checkForUpdates) {
       // Runs once per launch so a sideloaded install (the app ships as a
       // GitHub Release APK, not through the Play Store) still hears about
@@ -65,6 +69,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final update = await updateService.checkForUpdate();
     if (update == null || !mounted) return;
     await showUpdateAvailableDialog(context, updateService, update);
+  }
+
+  /// Back in the app mid-workout (Android may have killed it in the
+  /// background): reopen that workout instead of staying on Home.
+  Future<void> _resumeActiveWorkout() async {
+    final workoutId = await _activeWorkout.load();
+    if (workoutId != null && mounted) _startWorkout(workoutId);
   }
 
   Future<void> _load() async {
@@ -99,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen> {
           service: _service,
           workoutId: workoutId,
           keepScreenOn: widget.keepScreenOn,
+          activeWorkout: _activeWorkout,
         ),
       );
 

@@ -31,9 +31,9 @@ export interface BarbellBuild {
   perSide: number[];
 }
 
-// Plates like 2.5 lb make floating-point sums drift; all math runs in
-// tenths of a pound and converts back at the edges.
-const SCALE = 10;
+// Plates like 2.5 or 2.75 lb (1.25 kg) make floating-point sums drift; all
+// math runs in hundredths of a pound and converts back at the edges.
+const SCALE = 100;
 const toUnits = (lb: number) => Math.round(lb * SCALE);
 const toLb = (units: number) => units / SCALE;
 

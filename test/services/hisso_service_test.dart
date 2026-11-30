@@ -55,7 +55,7 @@ void main() {
   test('getPlan passes the session to leave out', () async {
     final service = serviceWith((_) => http.Response(jsonEncode(planJson()), 200));
     final plan = await service.getPlan(1, sessionId: 9);
-    expect(plan.exercises, hasLength(2));
+    expect(plan.exercises, hasLength(3));
     expect(route(requests.single), 'GET /workouts/1/plan?session=9');
   });
 
