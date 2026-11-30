@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/allapcallapc/hisso/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* new logo and dark theme from its palette ([#15](https://github.com/allapcallapc/hisso/issues/15)) ([87b81f1](https://github.com/allapcallapc/hisso/commit/87b81f1fdb3f4909ad70dbb97cc3d6da2f4147a6))
+
 ## [0.3.0](https://github.com/allapcallapc/hisso/compare/v0.2.0...v0.3.0) (2026-11-30)
 
 
