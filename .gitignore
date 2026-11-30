@@ -51,6 +51,10 @@ app.*.map.json
 # (see pubspec.yaml) - not committed, run `dart run flutter_launcher_icons`
 # locally to (re)generate them.
 /android/app/src/main/res/mipmap-*/ic_launcher.png
+# ...and the adaptive icon's parts (pubspec.yaml's adaptive_icon_*).
+/android/app/src/main/res/mipmap-anydpi-v26/
+/android/app/src/main/res/drawable-*dpi/ic_launcher_foreground.png
+/android/app/src/main/res/values/colors.xml
 /web/icons/
 /web/favicon.png
 
