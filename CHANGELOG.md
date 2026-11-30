@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/allapcallapc/hisso/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* one set at a time during a workout ([#13](https://github.com/allapcallapc/hisso/issues/13)) ([637fb6f](https://github.com/allapcallapc/hisso/commit/637fb6fb1f4a244e7c78085f8ace04be43ac1340))
+
+
+### Bug Fixes
+
+* exact loads with 2.75 lb (1.25 kg) plates ([#9](https://github.com/allapcallapc/hisso/issues/9)) ([55edd3b](https://github.com/allapcallapc/hisso/commit/55edd3bea8068f724eb40d21f40fa16f9aba9c5c))
+* log added weight on bodyweight exercises ([#10](https://github.com/allapcallapc/hisso/issues/10)) ([ded5ab7](https://github.com/allapcallapc/hisso/commit/ded5ab752428daa6a718289be300e4a00cbf3024))
+* order the status buttons Go down, Keep, Go up from left to right ([#11](https://github.com/allapcallapc/hisso/issues/11)) ([857fad8](https://github.com/allapcallapc/hisso/commit/857fad869e9ce8ad6cde1c963c041f1319344b9e))
+* reopen the workout after the app is relaunched mid-workout ([#12](https://github.com/allapcallapc/hisso/issues/12)) ([c81b8e4](https://github.com/allapcallapc/hisso/commit/c81b8e413d4c0d2321e6ac4256898aa4a379e61f))
+
 ## [0.2.0](https://github.com/allapcallapc/hisso/compare/v0.1.0...v0.2.0) (2026-11-29)
 
 
