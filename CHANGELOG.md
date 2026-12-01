@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/allapcallapc/hisso/compare/v0.4.0...v0.5.0) (2026-12-01)
+
+
+### Features
+
+* lift a set with any equipment, or enter its weight by hand ([#17](https://github.com/allapcallapc/hisso/issues/17)) ([b0109e8](https://github.com/allapcallapc/hisso/commit/b0109e8b6b8371c78068e8efa4f5f90931d70a76))
+
 ## [0.4.0](https://github.com/allapcallapc/hisso/compare/v0.3.0...v0.4.0) (2026-11-30)
 
 
