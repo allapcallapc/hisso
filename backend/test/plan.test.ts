@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { Equipment } from "../src/loads";
-import { nextWorkoutId, planExercise } from "../src/plan";
+import { nextWorkoutId, planExercise, startEquipment } from "../src/plan";
 import type { PastSession, WorkoutExercise } from "../src/types";
 
 const bar: Equipment = {
@@ -44,7 +44,7 @@ function session(...sets: Array<[number, number, "up" | "keep" | "down"]>): Past
     sessionId: 1,
     workoutName: "Lower D",
     date: "2026-11-28 12:00:00",
-    sets: sets.map(([setNumber, load, status]) => ({ setNumber, load, status })),
+    sets: sets.map(([setNumber, load, status]) => ({ setNumber, load, status, equipmentId: null })),
   };
 }
 
@@ -98,6 +98,35 @@ describe("planExercise", () => {
   test("no equipment: keeps the logged load as-is", () => {
     const planned = planExercise({ ...exercise, equipmentId: null }, null, session([1, 50, "up"]));
     expect(planned.suggestion).toEqual({ load: 50, garmin: 50, build: null });
+  });
+});
+
+describe("startEquipment", () => {
+  const byId = (id: number | null) => [bar, dumbbells].find((q) => q.id === id) ?? null;
+
+  test("the exercise's own equipment without history", () => {
+    expect(startEquipment(exercise, null, byId)).toBe(bar);
+  });
+
+  test("what the last session's last set was lifted with", () => {
+    const last = session([1, 78, "keep"], [2, 12, "keep"]);
+    last.sets[1].equipmentId = 2;
+    expect(startEquipment(exercise, last, byId)).toBe(dumbbells);
+  });
+
+  test("the exercise's own when the last set was entered by hand or its equipment is gone", () => {
+    expect(startEquipment(exercise, session([1, 18, "keep"]), byId)).toBe(bar);
+    const gone = session([1, 18, "keep"]);
+    gone.sets[0].equipmentId = 99;
+    expect(startEquipment(exercise, gone, byId)).toBe(bar);
+  });
+});
+
+describe("planExercise with a weight entered by hand", () => {
+  test("keep suggests the exact weight; up steps to the next buildable one", () => {
+    const own = { ...exercise, equipmentId: 2, sets: 1 };
+    expect(planExercise(own, dumbbells, session([1, 18, "keep"])).suggestion?.load).toBe(18);
+    expect(planExercise(own, dumbbells, session([1, 18, "up"])).suggestion?.load).toBe(30);
   });
 });
 

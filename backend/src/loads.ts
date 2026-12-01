@@ -129,11 +129,13 @@ export function sessionStatus(statuses: SetStatus[], plannedSets = statuses.leng
  * allows). Stays put at either end of the range.
  */
 export function nextLoad(loads: number[], lastLoad: number, status: SetStatus): number {
-  if (loads.length === 0) return lastLoad;
-  const base = snap(loads, lastLoad);
-  if (status === "up") return loads.find((l) => l > base) ?? base;
-  if (status === "down") return [...loads].reverse().find((l) => l < base) ?? base;
-  return base;
+  // Steps from the exact weight lifted, which may not be one the equipment
+  // builds (entered by hand, or lifted with other equipment): "keep" keeps
+  // it as is, "up"/"down" go to the nearest buildable load beyond it.
+  const last = toUnits(lastLoad);
+  if (status === "up") return loads.find((l) => toUnits(l) > last) ?? lastLoad;
+  if (status === "down") return [...loads].reverse().find((l) => toUnits(l) < last) ?? lastLoad;
+  return lastLoad;
 }
 
 /** The number to type on the Garmin for a given load. */
@@ -142,6 +144,7 @@ export function garminWeight(
   load: number,
   garminCount: number,
 ): number {
-  if (equipment?.kind === "weights") return toLb(toUnits(load) * garminCount);
+  // One implement's weight (or one entered by hand) times how many count.
+  if (equipment == null || equipment.kind === "weights") return toLb(toUnits(load) * garminCount);
   return load;
 }

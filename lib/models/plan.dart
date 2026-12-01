@@ -19,16 +19,26 @@ enum SetStatus {
 }
 
 class LoggedSet {
-  const LoggedSet({required this.setNumber, required this.load, required this.status});
+  const LoggedSet({
+    required this.setNumber,
+    required this.load,
+    required this.status,
+    this.equipmentId,
+  });
 
   final int setNumber;
   final double load;
   final SetStatus status;
 
+  /// The equipment it was lifted with; null = entered by hand (or logged
+  /// before sets recorded their equipment).
+  final int? equipmentId;
+
   factory LoggedSet.fromJson(Map<String, dynamic> json) => LoggedSet(
         setNumber: (json['setNumber'] as num).toInt(),
         load: (json['load'] as num).toDouble(),
         status: SetStatus.fromValue(json['status'] as String),
+        equipmentId: (json['equipmentId'] as num?)?.toInt(),
       );
 }
 
@@ -108,6 +118,9 @@ class PlannedExercise {
   });
 
   final WorkoutExercise exercise;
+
+  /// The equipment to start on: what it was last lifted with, else the
+  /// exercise's own. Null = no equipment (weight entered by hand).
   final Equipment? equipment;
 
   /// Every load the equipment can be set to, ascending.
@@ -117,9 +130,21 @@ class PlannedExercise {
 
   bool get isBodyweight => equipment?.kind == EquipmentKind.bodyweight;
 
-  /// The number to type on the Garmin for [load].
+  /// The number to type on the Garmin for [load]: one implement's weight
+  /// times how many count (dumbbells, or a weight entered by hand).
   double garminFor(double load) =>
-      equipment?.kind == EquipmentKind.weights ? load * exercise.garminCount : load;
+      equipment == null || equipment!.kind == EquipmentKind.weights
+          ? load * exercise.garminCount
+          : load;
+
+  /// The same exercise lifted with other equipment (null = entered by hand).
+  PlannedExercise withEquipment(EquipmentLoads? option) => PlannedExercise(
+        exercise: exercise,
+        equipment: option?.equipment,
+        loads: option?.loads ?? const [],
+        suggestion: suggestion,
+        last: last,
+      );
 
   factory PlannedExercise.fromJson(Map<String, dynamic> json) => PlannedExercise(
         exercise: WorkoutExercise.fromJson(json),
@@ -138,17 +163,40 @@ class PlannedExercise {
       );
 }
 
+/// A piece of equipment and every load it can be set to.
+class EquipmentLoads {
+  const EquipmentLoads({required this.equipment, required this.loads});
+
+  final Equipment equipment;
+
+  /// Ascending; empty for bodyweight.
+  final List<double> loads;
+
+  factory EquipmentLoads.fromJson(Map<String, dynamic> json) => EquipmentLoads(
+        equipment: Equipment.fromJson(json),
+        loads: ((json['loads'] as List?) ?? const [])
+            .map((l) => (l as num).toDouble())
+            .toList(),
+      );
+}
+
 class WorkoutPlan {
-  const WorkoutPlan({required this.workout, required this.exercises});
+  const WorkoutPlan({required this.workout, required this.exercises, this.equipment = const []});
 
   /// The workout itself (its exercises are in [exercises]).
   final Workout workout;
   final List<PlannedExercise> exercises;
 
+  /// All the user's equipment, to switch to mid-set.
+  final List<EquipmentLoads> equipment;
+
   factory WorkoutPlan.fromJson(Map<String, dynamic> json) => WorkoutPlan(
         workout: Workout.fromJson(json['workout'] as Map<String, dynamic>),
         exercises: ((json['exercises'] as List?) ?? const [])
             .map((e) => PlannedExercise.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        equipment: ((json['equipment'] as List?) ?? const [])
+            .map((e) => EquipmentLoads.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }

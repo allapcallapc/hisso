@@ -164,6 +164,7 @@ export interface SetInput {
   setNumber: number;
   load: number;
   status: SetStatus;
+  equipmentId: number | null;
 }
 
 export function parseSet(body: unknown): Parsed<SetInput> {
@@ -179,7 +180,17 @@ export function parseSet(body: unknown): Parsed<SetInput> {
   if (typeof status !== "string" || !(STATUSES as string[]).includes(status)) {
     return fail(`status must be one of: ${STATUSES.join(", ")}.`);
   }
-  return ok({ exerciseName: name.value, setNumber, load: body.load, status: status as SetStatus });
+  const equipmentId = body.equipmentId ?? null;
+  if (equipmentId !== null && (typeof equipmentId !== "number" || !Number.isInteger(equipmentId) || equipmentId < 1)) {
+    return fail("equipmentId must be an equipment id, or null.");
+  }
+  return ok({
+    exerciseName: name.value,
+    setNumber,
+    load: body.load,
+    status: status as SetStatus,
+    equipmentId,
+  });
 }
 
 /** A positive integer route param, or null. */

@@ -28,6 +28,8 @@ export interface LoggedSet {
   setNumber: number;
   load: number;
   status: SetStatus;
+  /** The equipment it was lifted with; null = the exercise's own (or entered by hand). */
+  equipmentId: number | null;
 }
 
 export interface PastSession {
@@ -46,6 +48,10 @@ export interface Suggestion {
 }
 
 export interface PlannedExercise extends WorkoutExercise {
+  /**
+   * The equipment to start on: what the last session's last set was lifted
+   * with, else the exercise's own (`equipmentId`).
+   */
   equipment: Equipment | null;
   /** Every load the equipment can be set to, ascending. */
   loads: number[];
@@ -55,7 +61,14 @@ export interface PlannedExercise extends WorkoutExercise {
   last: PastSession | null;
 }
 
+export interface EquipmentWithLoads extends Equipment {
+  /** Every load it can be set to, ascending. */
+  loads: number[];
+}
+
 export interface WorkoutPlan {
   workout: Omit<Workout, "exercises">;
   exercises: PlannedExercise[];
+  /** All the user's equipment, to switch to mid-set. */
+  equipment: EquipmentWithLoads[];
 }

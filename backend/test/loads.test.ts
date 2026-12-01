@@ -121,8 +121,11 @@ describe("progression", () => {
     expect(nextLoad(loads, 2, "down")).toBe(2);
   });
 
-  test("snaps a load the equipment can no longer build", () => {
+  test("steps from a load the equipment can't build (entered by hand)", () => {
     expect(snap(loads, 9)).toBe(8);
+    expect(nextLoad(loads, 18, "keep")).toBe(18);
+    expect(nextLoad(loads, 18, "up")).toBe(30);
+    expect(nextLoad(loads, 18, "down")).toBe(12);
     expect(nextLoad(loads, 9, "up")).toBe(10);
   });
 
