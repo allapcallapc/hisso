@@ -10,7 +10,8 @@ import {
   toEquipment,
   type EquipmentRow,
 } from "./db";
-import { nextWorkoutId, planExercise } from "./plan";
+import { loadsFor } from "./loads";
+import { nextWorkoutId, planExercise, startEquipment } from "./plan";
 import type { Bindings } from "./bindings";
 import type { LoggedSet, WorkoutPlan } from "./types";
 import {
@@ -210,11 +211,11 @@ async function buildPlan(
     workout.exercises.map((e) => lastSession(db, e.name, workout.id, excludeSessionId)),
   );
   const { exercises, ...rest } = workout;
+  const byId = (id: number | null) => (id == null ? null : (equipment.find((q) => q.id === id) ?? null));
   return {
     workout: rest,
-    exercises: exercises.map((e, i) =>
-      planExercise(e, equipment.find((q) => q.id === e.equipmentId) ?? null, lasts[i]),
-    ),
+    exercises: exercises.map((e, i) => planExercise(e, startEquipment(e, lasts[i], byId), lasts[i])),
+    equipment: equipment.map((q) => ({ ...q, loads: loadsFor(q) })),
   };
 }
 
@@ -292,7 +293,8 @@ app.post("/sessions", async (c) => {
   if (!session) return c.json({ error: "Workout not found." }, 404);
   const { results: sets } = await db
     .prepare(
-      `select exercise_name as exerciseName, set_number as setNumber, load, status
+      `select exercise_name as exerciseName, set_number as setNumber, load, status,
+              equipment_id as equipmentId
        from set_logs where session_id = ? order by exercise_name, set_number`,
     )
     .bind(session.id)
@@ -309,18 +311,21 @@ app.put("/sessions/:id/sets", async (c) => {
   const s = parsed.value;
   try {
     const row = await c.env.DB.prepare(
-      `insert into set_logs (session_id, exercise_name, set_number, load, status)
-       values (?, ?, ?, ?, ?)
+      `insert into set_logs (session_id, exercise_name, set_number, load, status, equipment_id)
+       values (?, ?, ?, ?, ?, ?)
        on conflict (session_id, exercise_name, set_number)
-       do update set load = excluded.load, status = excluded.status, logged_at = datetime('now')
-       returning set_number as setNumber, load, status`,
+       do update set load = excluded.load, status = excluded.status,
+                     equipment_id = excluded.equipment_id, logged_at = datetime('now')
+       returning set_number as setNumber, load, status, equipment_id as equipmentId`,
     )
-      .bind(sessionId, s.exerciseName, s.setNumber, s.load, s.status)
+      .bind(sessionId, s.exerciseName, s.setNumber, s.load, s.status, s.equipmentId)
       .first<LoggedSet>();
     return c.json(row);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (message.includes("FOREIGN KEY")) return c.json({ error: "Session not found." }, 404);
+    if (message.includes("FOREIGN KEY")) {
+      return c.json({ error: "Session or equipment not found." }, 404);
+    }
     throw error;
   }
 });

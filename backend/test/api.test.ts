@@ -61,8 +61,10 @@ interface Plan {
     name: string;
     loads: number[];
     suggestion: { load: number; garmin: number; build: { bar: number; perSide: number[] } | null } | null;
-    last: { sets: { setNumber: number; load: number; status: string }[] } | null;
+    equipment: { id: number } | null;
+    last: { sets: { setNumber: number; load: number; status: string; equipmentId: number | null }[] } | null;
   }[];
+  equipment: { id: number; loads: number[] }[];
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
@@ -298,7 +300,7 @@ describe("workouts, sessions and plans", () => {
     const [squat, curl] = plan.data.exercises;
     expect(squat.last?.sets.map((s) => s.status)).toEqual(["up", "up"]);
     expect(squat.suggestion?.load).toBe(88); // 25 + 5 per side
-    expect(curl.last?.sets).toEqual([{ setNumber: 1, load: 12, status: "keep" }]);
+    expect(curl.last?.sets).toEqual([{ setNumber: 1, load: 12, status: "keep", equipmentId: null }]);
     expect(curl.suggestion).toMatchObject({ load: 12, garmin: 24 });
   });
 
@@ -363,5 +365,66 @@ describe("workouts, sessions and plans", () => {
     expect((await call("DELETE", `/workouts/${workout.id}`)).status).toBe(204);
     const history = await call<unknown[]>("GET", "/history?exercise=Squat");
     expect(history.data).toHaveLength(1);
+  });
+});
+
+describe("sets lifted with other equipment, or entered by hand", () => {
+  test("the next plan starts on the equipment last used, and keeps a hand-entered weight", async () => {
+    const dumbbellsId = (
+      await call<Equipment>("POST", "/equipment", { name: "Switch dumbbells", kind: "weights", weights: [10, 12, 30] })
+    ).data.id;
+    const barId = (
+      await call<Equipment>("POST", "/equipment", {
+        name: "Switch bar",
+        kind: "barbell",
+        barWeight: 3,
+        plates: [{ weight: 5, pairs: 2 }],
+      })
+    ).data.id;
+    const w = await call<Workout>("POST", "/workouts", {
+      name: "Switch",
+      position: 99,
+      exercises: [
+        { name: "Raise", sets: 1, equipmentId: dumbbellsId },
+        { name: "Fly", sets: 1, equipmentId: dumbbellsId },
+      ],
+    });
+    const sid = (await call<{ id: number }>("POST", "/sessions", { workoutId: w.data.id })).data.id;
+
+    const switched = await call<{ equipmentId: number | null }>("PUT", `/sessions/${sid}/sets`, {
+      exerciseName: "Raise",
+      setNumber: 1,
+      load: 13,
+      status: "keep",
+      equipmentId: barId,
+    });
+    expect(switched.status).toBe(200);
+    expect(switched.data.equipmentId).toBe(barId);
+    // 10 + 8 held in each hand: not a weight the dumbbells come in.
+    await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Fly", setNumber: 1, load: 18, status: "keep" });
+    expect(
+      (
+        await call("PUT", `/sessions/${sid}/sets`, {
+          exerciseName: "Fly",
+          setNumber: 1,
+          load: 18,
+          status: "keep",
+          equipmentId: 999999,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Fly", setNumber: 1, load: 18, status: "keep", equipmentId: "x" }))
+        .status,
+    ).toBe(400);
+
+    const plan = await call<Plan>("GET", `/workouts/${w.data.id}/plan`);
+    const [raise, fly] = plan.data.exercises;
+    expect(raise.equipment?.id).toBe(barId);
+    expect(raise.loads).toEqual([3, 13, 23]);
+    expect(raise.suggestion).toEqual({ load: 13, garmin: 13, build: { bar: 3, perSide: [5] } });
+    expect(fly.equipment?.id).toBe(dumbbellsId);
+    expect(fly.suggestion?.load).toBe(18);
+    expect(plan.data.equipment.find((q) => q.id === dumbbellsId)?.loads).toEqual([10, 12, 30]);
   });
 });

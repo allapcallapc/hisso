@@ -20,6 +20,15 @@ const dumbbellsJson = {
   'weights': [10, 12, 30],
 };
 
+const stepsJson = {
+  'id': 3,
+  'name': 'Steps',
+  'kind': 'bodyweight',
+  'barWeight': null,
+  'plates': <Object>[],
+  'weights': <num>[],
+};
+
 Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A'}) => {
       'workout': {'id': workoutId, 'name': name, 'position': 0, 'notes': ''},
       'exercises': [
@@ -80,11 +89,16 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A'}) => {
           'equipmentId': 3,
           'garminCount': 1,
           'startWeight': null,
-          'equipment': {'id': 3, 'name': 'Steps', 'kind': 'bodyweight', 'barWeight': null, 'plates': <Object>[], 'weights': <num>[]},
+          'equipment': stepsJson,
           'loads': <num>[],
           'suggestion': null,
           'last': null,
         },
+      ],
+      'equipment': [
+        {...barJson, 'loads': [28, 38, 78, 88]},
+        {...dumbbellsJson, 'loads': [10, 12, 30]},
+        {...stepsJson, 'loads': <num>[]},
       ],
     };
 

@@ -103,7 +103,8 @@ void main() {
       'PUT /sessions/7/sets',
       'DELETE /sessions/7/sets?exercise=Squat&set=1',
     ]);
-    expect(jsonDecode(requests[1].body), {'exerciseName': 'Squat', 'setNumber': 1, 'load': 78, 'status': 'up'});
+    expect(jsonDecode(requests[1].body),
+        {'exerciseName': 'Squat', 'setNumber': 1, 'load': 78, 'status': 'up', 'equipmentId': null});
   });
 
   test('history', () async {

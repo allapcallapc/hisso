@@ -25,6 +25,22 @@ void main() {
     expect(plan.exercises[0].garminFor(78), 78);
   });
 
+  test('switching equipment, or entering the weight by hand', () {
+    final plan = WorkoutPlan.fromJson(planJson());
+    expect(plan.equipment.map((e) => e.equipment.name), ['Bar', 'Dumbbells', 'Steps']);
+    expect(plan.equipment[1].loads, [10, 12, 30]);
+
+    final curl = plan.exercises[1];
+    final onBar = curl.withEquipment(plan.equipment[0]);
+    expect(onBar.equipment?.name, 'Bar');
+    expect(onBar.loads, [28, 38, 78, 88]);
+    expect(onBar.garminFor(78), 78);
+    // By hand: one implement's weight times how many the exercise counts.
+    final byHand = curl.withEquipment(null);
+    expect(byHand.loads, isEmpty);
+    expect(byHand.garminFor(18), 36);
+  });
+
   test('EquipmentInput only sends the fields its kind uses', () {
     expect(
       const EquipmentInput(name: 'Bar', kind: EquipmentKind.barbell, barWeight: 28, plates: [PlatePair(weight: 10, pairs: 2)]).toJson(),

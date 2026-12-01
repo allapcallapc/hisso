@@ -94,6 +94,7 @@ interface LogRow {
   set_number: number;
   load: number;
   status: string;
+  equipment_id: number | null;
 }
 
 function groupSessions(rows: LogRow[]): PastSession[] {
@@ -113,6 +114,7 @@ function groupSessions(rows: LogRow[]): PastSession[] {
       setNumber: row.set_number,
       load: row.load,
       status: row.status as SetStatus,
+      equipmentId: row.equipment_id,
     });
   }
   return sessions;
@@ -132,7 +134,7 @@ export async function lastSession(
 ): Promise<PastSession | null> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status
+      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id
        from set_logs l join sessions s on s.id = l.session_id
        where l.session_id = (
          select l2.session_id from set_logs l2 join sessions s2 on s2.id = l2.session_id
@@ -155,7 +157,7 @@ export async function exerciseHistory(
 ): Promise<PastSession[]> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status
+      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id
        from set_logs l join sessions s on s.id = l.session_id
        where l.exercise_name = ?1 collate nocase
          and l.session_id in (

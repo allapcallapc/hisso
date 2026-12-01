@@ -55,7 +55,8 @@ export interface PastSession {
   sessionId: number;
   workoutName: string;
   date: string;
-  sets: Array<{ setNumber: number; load: number; status: SetStatus }>;
+  /** equipmentId: what the set was lifted with; null = the exercise's own, or entered by hand. */
+  sets: Array<{ setNumber: number; load: number; status: SetStatus; equipmentId: number | null }>;
 }
 
 export interface WorkoutPlan {

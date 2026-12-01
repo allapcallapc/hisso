@@ -54,6 +54,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   /// The weight in the load editor; null while what's typed isn't valid.
   double? _load;
 
+  /// The equipment the set on screen is lifted with; null = entered by hand.
+  int? _equipmentId;
+
   @override
   void initState() {
     super.initState();
@@ -127,7 +130,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
     _exerciseIndex = target.exercise;
     _setNumber = target.set;
-    _load = _defaultLoad(_plan!.exercises[target.exercise], target.set);
+    final planned = _plan!.exercises[target.exercise];
+    _load = _defaultLoad(planned, target.set);
+    _equipmentId = _defaultEquipment(planned, target.set);
   }
 
   /// Jump to an exercise from the strip: its first set not logged yet.
@@ -141,7 +146,19 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       _exerciseIndex = exerciseIndex;
       _setNumber = set;
       _load = _defaultLoad(planned, set);
+      _equipmentId = _defaultEquipment(planned, set);
     });
+  }
+
+  /// The equipment to pre-select for a set: what the previous set of this
+  /// session was lifted with, else what the plan starts on.
+  int? _defaultEquipment(PlannedExercise planned, int setNumber) {
+    final logged = _logged[planned.exercise.name] ?? const {};
+    for (var n = setNumber - 1; n >= 1; n--) {
+      final previous = logged[n];
+      if (previous != null) return previous.equipmentId;
+    }
+    return planned.equipment?.id;
   }
 
   /// The load to pre-fill for a set: the previous set of this session,
@@ -175,6 +192,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         setNumber: _setNumber,
         load: load,
         status: status,
+        equipmentId: _equipmentId,
       );
       if (!mounted) return;
       setState(() {
@@ -199,8 +217,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       isScrollControlled: true,
       builder: (_) => LogSetSheet(
         planned: planned,
+        options: _plan!.equipment,
         setNumber: setNumber,
         initialLoad: existing.load,
+        initialEquipmentId: existing.equipmentId,
         initialStatus: existing.status,
       ),
     );
@@ -222,6 +242,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           setNumber: setNumber,
           load: result.load,
           status: result.status!,
+          equipmentId: result.equipmentId,
         );
         if (mounted) setState(() => (_logged[name] ??= {})[setNumber] = saved);
       }
@@ -331,9 +352,14 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   key: ValueKey('editor-${exercise.id}-$_setNumber'),
                   keyPrefix: 'panel',
                   planned: planned,
+                  options: _plan!.equipment,
                   initialLoad: _load ?? _defaultLoad(planned, _setNumber),
+                  initialEquipmentId: _equipmentId,
                   large: true,
-                  onChanged: (load) => setState(() => _load = load),
+                  onChanged: (load, equipmentId) => setState(() {
+                    _load = load;
+                    _equipmentId = equipmentId;
+                  }),
                 ),
               if (exercise.notes.isNotEmpty) ...[
                 const SizedBox(height: 16),
@@ -508,10 +534,14 @@ class StatusButtons extends StatelessWidget {
   }
 }
 
+/// What a [LoadEditor] reports: the weight (null while what's typed isn't
+/// valid) and the equipment it's lifted with (null = entered by hand).
+typedef LoadChanged = void Function(double? load, int? equipmentId);
+
 /// The weight control: −/+ through the loads the equipment can build, with
-/// the Garmin number and the plates; or, without buildable loads (no
-/// equipment, bodyweight), a field to type it. Reports null while what's
-/// typed isn't a valid weight.
+/// the Garmin number and the plates; or, entered by hand (or bodyweight),
+/// a field to type it. A button under it switches to any other equipment,
+/// or to entering the weight by hand.
 class LoadEditor extends StatefulWidget {
   const LoadEditor({
     super.key,
@@ -519,13 +549,24 @@ class LoadEditor extends StatefulWidget {
     required this.planned,
     required this.initialLoad,
     required this.onChanged,
+    this.options = const [],
+    this.initialEquipmentId,
     this.large = false,
   });
 
   final String keyPrefix;
+
+  /// The exercise; its own equipment/loads are ignored in favour of
+  /// [initialEquipmentId] and [options].
   final PlannedExercise planned;
   final double initialLoad;
-  final ValueChanged<double?> onChanged;
+  final LoadChanged onChanged;
+
+  /// All the user's equipment, to switch to.
+  final List<EquipmentLoads> options;
+
+  /// The equipment to start on; null = entered by hand.
+  final int? initialEquipmentId;
   final bool large;
 
   @override
@@ -534,11 +575,36 @@ class LoadEditor extends StatefulWidget {
 
 class _LoadEditorState extends State<LoadEditor> {
   late double _load = widget.initialLoad;
-  late final _controller = TextEditingController(text: formatWeight(widget.initialLoad));
+  // An id that's no longer among the options (deleted) = by hand.
+  late int? _equipmentId = _options.any((o) => o.equipment.id == widget.initialEquipmentId)
+      ? widget.initialEquipmentId
+      : null;
+  late final _controller = TextEditingController(text: _fieldText(widget.initialLoad));
   String? _error;
 
-  List<double> get _loads => widget.planned.loads;
+  /// The options, plus the exercise's own equipment if they don't have it
+  /// (a plan from an older backend).
+  List<EquipmentLoads> get _options {
+    final own = widget.planned.equipment;
+    final options = widget.options;
+    if (own == null || options.any((o) => o.equipment.id == own.id)) return options;
+    return [...options, EquipmentLoads(equipment: own, loads: widget.planned.loads)];
+  }
+
+  EquipmentLoads? get _option {
+    final id = _equipmentId;
+    if (id == null) return null;
+    for (final option in _options) {
+      if (option.equipment.id == id) return option;
+    }
+    return null;
+  }
+
+  PlannedExercise get _planned => widget.planned.withEquipment(_option);
+  List<double> get _loads => _option?.loads ?? const [];
   Key _key(String name) => Key('${widget.keyPrefix}-$name');
+
+  String _fieldText(double load) => formatWeight(load);
 
   @override
   void dispose() {
@@ -552,44 +618,131 @@ class _LoadEditorState extends State<LoadEditor> {
         ? loads.firstWhere((l) => l > _load + 0.001, orElse: () => loads.last)
         : loads.lastWhere((l) => l < _load - 0.001, orElse: () => loads.first);
     setState(() => _load = next);
-    widget.onChanged(next);
+    widget.onChanged(next, _equipmentId);
   }
 
   void _typed(String text) {
     final trimmed = text.trim().replaceAll(',', '.');
     double? value;
-    if (trimmed.isEmpty && widget.planned.isBodyweight) {
+    if (trimmed.isEmpty && _planned.isBodyweight) {
       value = 0;
     } else {
       final parsed = double.tryParse(trimmed);
       if (parsed != null && parsed >= 0 && parsed <= 2000) value = parsed;
     }
-    setState(() => _error = value == null ? 'Enter a weight in lb' : null);
-    widget.onChanged(value);
+    setState(() {
+      _error = value == null ? 'Enter a weight in lb' : null;
+      if (value != null) _load = value;
+    });
+    widget.onChanged(value, _equipmentId);
+  }
+
+  /// Switches to [option] (null = by hand), from the closest weight it has.
+  void _switchTo(EquipmentLoads? option) {
+    final loads = option?.loads ?? const <double>[];
+    var load = _load;
+    if (loads.isNotEmpty) {
+      load = loads.reduce((a, b) => (b - _load).abs() < (a - _load).abs() ? b : a);
+    }
+    setState(() {
+      _equipmentId = option?.equipment.id;
+      _load = load;
+      _error = null;
+      _controller.text = _fieldText(load);
+    });
+    widget.onChanged(load, _equipmentId);
+  }
+
+  Future<void> _pickEquipment() async {
+    // A sentinel: the sheet returning null means "dismissed".
+    const byHand = -1;
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(title: Text('Lifted with', style: Theme.of(context).textTheme.titleMedium)),
+            for (final option in _options)
+              ListTile(
+                key: Key('equipment-option-${option.equipment.id}'),
+                leading: Icon(option.equipment.id == _equipmentId
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked),
+                title: Text(option.equipment.name),
+                subtitle: Text(option.equipment.kind.label),
+                onTap: () => Navigator.pop(context, option.equipment.id),
+              ),
+            ListTile(
+              key: const Key('equipment-option-manual'),
+              leading: Icon(_equipmentId == null
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked),
+              title: const Text('Enter manually'),
+              subtitle: const Text('Any weight, e.g. two dumbbells in one hand'),
+              onTap: () => Navigator.pop(context, byHand),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    if (picked == byHand) {
+      if (_equipmentId != null) _switchTo(null);
+      return;
+    }
+    if (picked == _equipmentId) return;
+    _switchTo(_options.firstWhere((o) => o.equipment.id == picked));
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final planned = widget.planned;
-
-    if (_loads.isEmpty) {
-      return TextField(
-        key: _key('load-field'),
-        controller: _controller,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        style: widget.large ? theme.textTheme.headlineMedium : null,
-        decoration: InputDecoration(
-          // Bodyweight exercises can still be loaded (e.g. a plate held on
-          // the chest) - 0 = bodyweight only.
-          labelText: planned.isBodyweight ? 'Added weight (lb)' : 'Weight (lb)',
-          helperText: planned.isBodyweight ? '0 = bodyweight only' : null,
-          errorText: _error,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _loads.isEmpty ? _buildField(context) : _buildStepper(context),
+        const SizedBox(height: 4),
+        Center(
+          child: TextButton.icon(
+            key: _key('equipment'),
+            onPressed: _pickEquipment,
+            icon: const Icon(Icons.fitness_center, size: 18),
+            label: Text('${_option?.equipment.name ?? 'Entered manually'} ▾'),
+          ),
         ),
-        onChanged: _typed,
-      );
-    }
+      ],
+    );
+  }
 
+  Widget _buildField(BuildContext context) {
+    final theme = Theme.of(context);
+    final planned = _planned;
+    final garmin = planned.garminFor(_load);
+    String? helper;
+    if (planned.isBodyweight) {
+      helper = '0 = bodyweight only';
+    } else if (_error == null && garmin != _load) {
+      helper = '${formatWeight(garmin)} on Garmin';
+    }
+    return TextField(
+      key: _key('load-field'),
+      controller: _controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      style: widget.large ? theme.textTheme.headlineMedium : null,
+      decoration: InputDecoration(
+        // Bodyweight exercises can still be loaded (e.g. a plate held on
+        // the chest) - 0 = bodyweight only.
+        labelText: planned.isBodyweight ? 'Added weight (lb)' : 'Weight (lb)',
+        helperText: helper,
+        errorText: _error,
+      ),
+      onChanged: _typed,
+    );
+  }
+
+  Widget _buildStepper(BuildContext context) {
+    final theme = Theme.of(context);
+    final planned = _planned;
     final build = describeBuild(planned, _load);
     final numberStyle = (widget.large ? theme.textTheme.displayMedium : theme.textTheme.displaySmall)
         ?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.bold);
@@ -635,9 +788,10 @@ class _LoadEditorState extends State<LoadEditor> {
 }
 
 class _SetResult {
-  const _SetResult({required this.load, this.status, this.delete = false});
+  const _SetResult({required this.load, this.equipmentId, this.status, this.delete = false});
 
   final double load;
+  final int? equipmentId;
   final SetStatus? status;
   final bool delete;
 }
@@ -650,12 +804,18 @@ class LogSetSheet extends StatefulWidget {
     required this.planned,
     required this.setNumber,
     required this.initialLoad,
+    this.options = const [],
+    this.initialEquipmentId,
     this.initialStatus,
   });
 
   final PlannedExercise planned;
+  final List<EquipmentLoads> options;
   final int setNumber;
   final double initialLoad;
+
+  /// What the set was lifted with; null = entered by hand.
+  final int? initialEquipmentId;
   final SetStatus? initialStatus;
 
   @override
@@ -664,6 +824,7 @@ class LogSetSheet extends StatefulWidget {
 
 class _LogSetSheetState extends State<LogSetSheet> {
   late double? _load = widget.initialLoad;
+  late int? _equipmentId = widget.initialEquipmentId;
 
   @override
   Widget build(BuildContext context) {
@@ -681,8 +842,13 @@ class _LogSetSheetState extends State<LogSetSheet> {
             LoadEditor(
               keyPrefix: 'sheet',
               planned: widget.planned,
+              options: widget.options,
               initialLoad: widget.initialLoad,
-              onChanged: (value) => setState(() => _load = value),
+              initialEquipmentId: widget.initialEquipmentId,
+              onChanged: (value, equipmentId) => setState(() {
+                _load = value;
+                _equipmentId = equipmentId;
+              }),
             ),
             const SizedBox(height: 20),
             StatusButtons(
@@ -690,7 +856,8 @@ class _LogSetSheetState extends State<LogSetSheet> {
               selected: widget.initialStatus,
               onPressed: load == null
                   ? null
-                  : (status) => Navigator.pop(context, _SetResult(load: load, status: status)),
+                  : (status) => Navigator.pop(
+                      context, _SetResult(load: load, equipmentId: _equipmentId, status: status)),
             ),
             TextButton(
               onPressed: () =>

@@ -31,6 +31,19 @@ function suggestLoad(
   return null;
 }
 
+/**
+ * The equipment an exercise starts on: what the last session's last set
+ * was lifted with, if it still exists; else the exercise's own.
+ */
+export function startEquipment(
+  exercise: WorkoutExercise,
+  last: PastSession | null,
+  byId: (id: number | null) => Equipment | null,
+): Equipment | null {
+  const lastSet = last?.sets.reduce((a, b) => (b.setNumber > a.setNumber ? b : a));
+  return byId(lastSet?.equipmentId ?? null) ?? byId(exercise.equipmentId);
+}
+
 export function planExercise(
   exercise: WorkoutExercise,
   equipment: Equipment | null,

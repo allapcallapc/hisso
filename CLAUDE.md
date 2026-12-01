@@ -113,12 +113,21 @@ Garmin and how to build it.
   `bodyweight`. Suggestions only ever use loads the equipment can build.
 - **Load vs Garmin number**: a set's `load` is the barbell total (bar
   included) or one implement's weight. The Garmin number is the load, times
-  `garminCount` (1 or 2, per exercise) for `weights` equipment.
+  `garminCount` (1 or 2, per exercise) for `weights` equipment and for a
+  weight entered by hand.
 - **Progression** (`backend/src/loads.ts` + `plan.ts`, both pure and unit
   tested): each set is logged with a status `up`/`keep`/`down`. Next time:
   every *planned* set logged `up` -> the next buildable load above the last
   set's load (a session cut short never goes up); any `down` -> the next one
   below; otherwise the same. The smallest step the equipment allows, always.
+- **Any equipment, any weight, per set**: during a set the app can switch
+  to any of the user's equipment (`GET /workouts/:id/plan` lists them all,
+  with their `loads`) or take a weight entered by hand. Each set log keeps
+  the equipment it was lifted with (`set_logs.equipment_id`; null = by
+  hand), and the next plan starts on the last set's equipment, else the
+  exercise's own. Progression steps from the exact weight lifted: `keep`
+  keeps it even if the equipment can't build it, `up`/`down` go to the
+  nearest buildable load beyond it.
 - **Sessions resume**: opening the same workout again within 4 hours
   (`RESUME_HOURS`, `POST /sessions`) resumes its session with the sets
   logged so far, instead of starting a new one.
