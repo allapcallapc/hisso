@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/allapcallapc/hisso/compare/v0.5.0...v0.6.0) (2026-12-06)
+
+
+### Features
+
+* link each workout to any app (e.g. Garmin Connect) ([#19](https://github.com/allapcallapc/hisso/issues/19)) ([c2f8012](https://github.com/allapcallapc/hisso/commit/c2f8012e71bbfd47eacf97b1fc8c4ed68646de0b))
+
 ## [0.5.0](https://github.com/allapcallapc/hisso/compare/v0.4.0...v0.5.0) (2026-12-01)
 
 
