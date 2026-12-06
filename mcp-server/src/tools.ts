@@ -104,7 +104,7 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
           .max(1000)
           .optional()
           .describe(
-            'A URL that opens this workout in another app or site, shown as a button in the app: e.g. the workout\'s Garmin Connect page (https://connect.garmin.com/modern/workout/<id>) or any app\'s own link (myapp://...). Ask the user for it; never guess an id. Omit or "" for none; replacing a workout without it clears it.',
+            'A URL that opens this workout in another app or site, shown as a button in the app: e.g. the workout\'s Garmin Connect page (https://connect.garmin.com/modern/workout/<id>) or any app\'s own link (myapp://...). Ask the user for it; never guess an id. Omit to keep the current link (none for a new workout); "" removes it.',
           ),
         exercises: z.array(exerciseSchema).max(50).describe('Steps in Garmin order.'),
       },

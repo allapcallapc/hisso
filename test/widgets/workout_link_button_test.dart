@@ -26,6 +26,9 @@ class _FakeLauncher extends UrlLauncherPlatform with MockPlatformInterfaceMixin 
 }
 
 void main() {
+  final realLauncher = UrlLauncherPlatform.instance;
+  tearDown(() => UrlLauncherPlatform.instance = realLauncher);
+
   Future<void> pump(WidgetTester tester, String link) => tester.pumpWidget(
         MaterialApp(home: Scaffold(body: WorkoutLinkButton(link: link))),
       );

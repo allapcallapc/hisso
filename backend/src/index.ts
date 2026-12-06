@@ -151,7 +151,7 @@ app.post("/workouts", async (c) => {
     await db.batch([
       db
         .prepare("insert into workouts (name, position, notes, link) values (?, ?, ?, ?)")
-        .bind(w.name, w.position, w.notes, w.link),
+        .bind(w.name, w.position, w.notes, w.link ?? ""),
       ...exerciseInserts(db, w.name, w.exercises),
     ]);
   } catch (error) {
@@ -178,7 +178,7 @@ app.put("/workouts/:id", async (c) => {
   try {
     await db.batch([
       db
-        .prepare("update workouts set name = ?, position = ?, notes = ?, link = ? where id = ?")
+        .prepare("update workouts set name = ?, position = ?, notes = ?, link = coalesce(?, link) where id = ?")
         .bind(w.name, w.position, w.notes, w.link, id),
       db.prepare("delete from workout_exercises where workout_id = ?").bind(id),
       ...exerciseInserts(db, w.name, w.exercises),

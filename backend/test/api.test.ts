@@ -279,7 +279,14 @@ describe("workouts, sessions and plans", () => {
       exercises: [],
     });
     expect(replaced.data.link).toBe("otherapp://workouts/7");
-    expect((await call("POST", "/workouts", { name: "Bad link", link: "not a url", exercises: [] })).status).toBe(400);
+    // Replacing without a link keeps it; only "" clears it.
+    const kept = await call<Workout>("PUT", `/workouts/${created.data.id}`, { name: "Linked", exercises: [] });
+    expect(kept.data.link).toBe("otherapp://workouts/7");
+    const cleared = await call<Workout>("PUT", `/workouts/${created.data.id}`, { name: "Linked", link: "", exercises: [] });
+    expect(cleared.data.link).toBe("");
+    for (const link of ["not a url", "javascript:alert(1)", "FILE:///etc/passwd", "data:text/html,x"]) {
+      expect((await call("POST", "/workouts", { name: "Bad link", link, exercises: [] })).status).toBe(400);
+    }
     await call("DELETE", `/workouts/${created.data.id}`);
   });
 

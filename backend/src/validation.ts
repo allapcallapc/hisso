@@ -32,13 +32,20 @@ function parseText(raw: unknown, label: string): Parsed<string> {
   return ok(raw.trim());
 }
 
-/** Any absolute URL (https:, or an app's own scheme); empty = none. */
-function parseLink(raw: unknown): Parsed<string> {
+/** Schemes that run code or reach local files rather than open an app. */
+const BLOCKED_LINK_SCHEMES = ["javascript", "vbscript", "data", "file", "content", "blob"];
+
+/**
+ * Any absolute URL (https:, or an app's own scheme); "" = none, and
+ * null = not given (an update then keeps the stored link).
+ */
+function parseLink(raw: unknown): Parsed<string | null> {
+  if (raw === undefined || raw === null) return ok(null);
   const text = parseText(raw, "link");
   if (!text.ok || text.value === "") return text;
-  if (!/^[a-z][a-z0-9+.-]*:\S+$/i.test(text.value)) {
-    return fail("link must be a URL, e.g. https://... or an app link like myapp://...");
-  }
+  const scheme = /^([a-z][a-z0-9+.-]*):\S+$/i.exec(text.value)?.[1].toLowerCase();
+  if (!scheme) return fail("link must be a URL, e.g. https://... or an app link like myapp://...");
+  if (BLOCKED_LINK_SCHEMES.includes(scheme)) return fail(`link can't be a ${scheme}: URL.`);
   return text;
 }
 
@@ -108,7 +115,8 @@ export interface WorkoutInput {
   name: string;
   position: number;
   notes: string;
-  link: string;
+  /** null = not given: a new workout gets none, an update keeps its link. */
+  link: string | null;
   exercises: ExerciseInput[];
 }
 
