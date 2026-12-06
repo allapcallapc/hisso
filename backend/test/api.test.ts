@@ -52,6 +52,7 @@ interface Workout {
   id: number;
   name: string;
   position: number;
+  link: string;
   exercises: { id: number; name: string; equipmentId: number | null; garminCount: number }[];
 }
 
@@ -265,6 +266,21 @@ describe("workouts, sessions and plans", () => {
     ).toBe(400);
     expect((await call("POST", "/workouts", { name: "Plan A", exercises: [] })).status).toBe(409);
     expect((await call("GET", "/workouts/999999")).status).toBe(404);
+  });
+
+  test("keeps a link to the workout in any app, and rejects a non-URL", async () => {
+    expect(workout.link).toBe("");
+    const garmin = "https://connect.garmin.com/modern/workout/123";
+    const created = await call<Workout>("POST", "/workouts", { name: "Linked", link: garmin, exercises: [] });
+    expect(created.data.link).toBe(garmin);
+    const replaced = await call<Workout>("PUT", `/workouts/${created.data.id}`, {
+      name: "Linked",
+      link: "otherapp://workouts/7",
+      exercises: [],
+    });
+    expect(replaced.data.link).toBe("otherapp://workouts/7");
+    expect((await call("POST", "/workouts", { name: "Bad link", link: "not a url", exercises: [] })).status).toBe(400);
+    await call("DELETE", `/workouts/${created.data.id}`);
   });
 
   test("the first plan uses start weights, snapped and built", async () => {

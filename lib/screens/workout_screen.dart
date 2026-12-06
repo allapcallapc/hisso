@@ -5,6 +5,7 @@ import '../models/plan.dart';
 import '../services/active_workout.dart';
 import '../services/hisso_service.dart';
 import '../utils/format.dart';
+import '../widgets/workout_link_button.dart';
 
 /// Left to right like a scale: down, keep, up.
 const _statusOrder = [SetStatus.down, SetStatus.keep, SetStatus.up];
@@ -275,6 +276,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       appBar: AppBar(
         title: Text(plan?.workout.name ?? 'Workout'),
         actions: [
+          if (plan != null) WorkoutLinkButton(link: plan.workout.link),
           if (plan != null) TextButton(onPressed: _finish, child: const Text('Finish')),
         ],
       ),

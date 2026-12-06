@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/plan.dart';
 import '../models/workout.dart';
 import '../services/active_workout.dart';
+import '../widgets/workout_link_button.dart';
 import '../services/backend_connection.dart';
 import '../services/hisso_service.dart';
 import '../services/update_service.dart';
@@ -187,7 +188,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: ListTile(
                   title: Text(w.name),
                   subtitle: Text('${w.exercises.length} exercises'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      WorkoutLinkButton(link: w.link),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
                   onTap: () => _startWorkout(w.id),
                 ),
               ),
@@ -215,7 +222,12 @@ class _NextWorkoutCard extends StatelessWidget {
           children: [
             Text('Next workout', style: theme.textTheme.labelLarge),
             const SizedBox(height: 4),
-            Text(plan.workout.name, style: theme.textTheme.headlineMedium),
+            Row(
+              children: [
+                Expanded(child: Text(plan.workout.name, style: theme.textTheme.headlineMedium)),
+                WorkoutLinkButton(link: plan.workout.link),
+              ],
+            ),
             const SizedBox(height: 8),
             Text(plan.exercises.map((e) => e.exercise.name).join(' · ')),
             const SizedBox(height: 16),

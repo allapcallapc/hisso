@@ -32,6 +32,16 @@ function parseText(raw: unknown, label: string): Parsed<string> {
   return ok(raw.trim());
 }
 
+/** Any absolute URL (https:, or an app's own scheme); empty = none. */
+function parseLink(raw: unknown): Parsed<string> {
+  const text = parseText(raw, "link");
+  if (!text.ok || text.value === "") return text;
+  if (!/^[a-z][a-z0-9+.-]*:\S+$/i.test(text.value)) {
+    return fail("link must be a URL, e.g. https://... or an app link like myapp://...");
+  }
+  return text;
+}
+
 export interface EquipmentInput {
   name: string;
   kind: EquipmentKind;
@@ -98,6 +108,7 @@ export interface WorkoutInput {
   name: string;
   position: number;
   notes: string;
+  link: string;
   exercises: ExerciseInput[];
 }
 
@@ -148,6 +159,8 @@ export function parseWorkout(body: unknown): Parsed<WorkoutInput> {
   }
   const notes = parseText(body.notes, "notes");
   if (!notes.ok) return notes;
+  const link = parseLink(body.link);
+  if (!link.ok) return link;
   if (!Array.isArray(body.exercises)) return fail("exercises must be a list.");
   if (body.exercises.length > 50) return fail("At most 50 exercises per workout.");
   const exercises: ExerciseInput[] = [];
@@ -156,7 +169,7 @@ export function parseWorkout(body: unknown): Parsed<WorkoutInput> {
     if (!parsed.ok) return parsed;
     exercises.push(parsed.value);
   }
-  return ok({ name: name.value, position, notes: notes.value, exercises });
+  return ok({ name: name.value, position, notes: notes.value, link: link.value, exercises });
 }
 
 export interface SetInput {

@@ -75,6 +75,12 @@ describe('Hisso MCP tools', () => {
     expect(calls[1].body).toEqual({ name: 'Upper A', exercises });
   });
 
+  it('save_workout passes the workout link through', async () => {
+    const link = 'https://connect.garmin.com/modern/workout/123';
+    await client.callTool({ name: 'save_workout', arguments: { name: 'Upper A', link, exercises: [] } });
+    expect(calls[0].body).toEqual({ name: 'Upper A', link, exercises: [] });
+  });
+
   it('save_equipment rejects an unknown kind before reaching the backend', async () => {
     const result = await client.callTool({ name: 'save_equipment', arguments: { name: 'X', kind: 'kettle' } });
     expect(result.isError).toBe(true);
