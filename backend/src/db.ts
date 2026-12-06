@@ -27,6 +27,7 @@ interface WorkoutRow {
   name: string;
   position: number;
   notes: string;
+  link: string;
 }
 
 interface ExerciseRow {
@@ -71,7 +72,7 @@ export async function listEquipment(db: D1Database): Promise<Equipment[]> {
 export async function listWorkouts(db: D1Database, id?: number): Promise<Workout[]> {
   const where = id === undefined ? "" : "where id = ?";
   const workoutsQuery = db.prepare(
-    `select id, name, position, notes from workouts ${where} order by position, name collate nocase, id`,
+    `select id, name, position, notes, link from workouts ${where} order by position, name collate nocase, id`,
   );
   const exercisesQuery = db.prepare(
     `select id, workout_id, position, name, sets, target_reps, notes, rest, equipment_id, garmin_count, start_weight

@@ -44,6 +44,7 @@ class Workout {
     required this.name,
     this.position = 0,
     this.notes = '',
+    this.link = '',
     this.exercises = const [],
   });
 
@@ -51,6 +52,10 @@ class Workout {
   final String name;
   final int position;
   final String notes;
+
+  /// A URL that opens this workout in another app or site (e.g. Garmin
+  /// Connect); '' = none. See WorkoutLinkButton.
+  final String link;
   final List<WorkoutExercise> exercises;
 
   factory Workout.fromJson(Map<String, dynamic> json) => Workout(
@@ -58,6 +63,7 @@ class Workout {
         name: json['name'] as String,
         position: (json['position'] as num?)?.toInt() ?? 0,
         notes: (json['notes'] as String?) ?? '',
+        link: (json['link'] as String?) ?? '',
         exercises: ((json['exercises'] as List?) ?? const [])
             .map((e) => WorkoutExercise.fromJson(e as Map<String, dynamic>))
             .toList(),

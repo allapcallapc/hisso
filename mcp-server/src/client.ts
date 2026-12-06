@@ -40,6 +40,8 @@ export interface WorkoutInput {
   name: string;
   position?: number;
   notes?: string;
+  /** A URL that opens this workout in another app or site; '' = none. */
+  link?: string;
   exercises: ExerciseInput[];
 }
 
@@ -48,6 +50,7 @@ export interface Workout {
   name: string;
   position: number;
   notes: string;
+  link: string;
   exercises: Array<Required<ExerciseInput> & { id: number; position: number }>;
 }
 

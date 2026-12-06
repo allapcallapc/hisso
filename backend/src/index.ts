@@ -150,8 +150,8 @@ app.post("/workouts", async (c) => {
   try {
     await db.batch([
       db
-        .prepare("insert into workouts (name, position, notes) values (?, ?, ?)")
-        .bind(w.name, w.position, w.notes),
+        .prepare("insert into workouts (name, position, notes, link) values (?, ?, ?, ?)")
+        .bind(w.name, w.position, w.notes, w.link ?? ""),
       ...exerciseInserts(db, w.name, w.exercises),
     ]);
   } catch (error) {
@@ -177,7 +177,9 @@ app.put("/workouts/:id", async (c) => {
   if (!exists) return c.json({ error: "Not found." }, 404);
   try {
     await db.batch([
-      db.prepare("update workouts set name = ?, position = ?, notes = ? where id = ?").bind(w.name, w.position, w.notes, id),
+      db
+        .prepare("update workouts set name = ?, position = ?, notes = ?, link = coalesce(?, link) where id = ?")
+        .bind(w.name, w.position, w.notes, w.link, id),
       db.prepare("delete from workout_exercises where workout_id = ?").bind(id),
       ...exerciseInserts(db, w.name, w.exercises),
     ]);

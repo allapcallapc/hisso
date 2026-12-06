@@ -55,6 +55,22 @@ void main() {
     expect(find.text('Squat · Curl · Air Squat'), findsOneWidget);
   });
 
+  testWidgets('shows a link button only for workouts that have a link', (tester) async {
+    await pumpHome(
+      tester,
+      (r) => switch (r.url.path) {
+        '/plan/next' => http.Response(jsonEncode(planJson(name: 'Upper B', link: 'myapp://b')), 200),
+        '/workouts' => http.Response(
+            jsonEncode([workoutJson(name: 'Upper A'), workoutJson(id: 2, name: 'Upper B', link: 'myapp://b')]),
+            200),
+        _ => http.Response('[]', 200),
+      },
+    );
+
+    // Next-workout card + Upper B's tile; none for Upper A.
+    expect(find.byTooltip('Open workout link'), findsNWidgets(2));
+  });
+
   testWidgets('explains what to do when there are no workouts', (tester) async {
     await pumpHome(
       tester,

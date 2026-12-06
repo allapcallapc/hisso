@@ -22,6 +22,9 @@ dependencies:
   path_provider: ^2.1.1
   # Keeps the screen on during a workout - see lib/screens/workout_screen.dart.
   wakelock_plus: ^1.2.0
+  # Opens a workout's link in another app (e.g. Garmin Connect) - see
+  # lib/widgets/workout_link_button.dart.
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -31,6 +34,10 @@ dev_dependencies:
   # Lets tests swap in an in-memory FlutterSecureStoragePlatform instead of
   # hitting a real platform channel - see test/services/backend_connection_test.dart.
   flutter_secure_storage_platform_interface: ^2.1.1
+  # Lets tests record launched links instead of hitting a platform channel -
+  # see test/widgets/workout_link_button_test.dart.
+  url_launcher_platform_interface: ^2.3.2
+  plugin_platform_interface: ^2.1.8
 
 flutter:
   uses-material-design: true

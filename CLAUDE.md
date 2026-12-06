@@ -136,6 +136,10 @@ Garmin and how to build it.
   workout (`PUT /workouts/:id`, which rewrites its exercises) never loses
   history. "Last time" prefers a session of the same workout (same lift,
   different rep targets), then any workout.
+- **Workout links**: a workout's `link` is any URL (`https:` or an app's
+  own scheme, '' = none) that opens it elsewhere - e.g. its Garmin Connect
+  page. Deliberately not Garmin-specific; the app shows it as an
+  "open" button (`lib/widgets/workout_link_button.dart`).
 - **Rotation**: `GET /plan/next` = the workout after the last one that got
   sets logged, in `position` order.
 - The barbell plate breakdown exists twice on purpose: `backend/src/loads.ts`

@@ -99,6 +99,13 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
         name: z.string().min(1).max(100).describe('Workout name as in Garmin, e.g. "Upper A".'),
         position: z.number().int().optional().describe('Order in the rotation (lower comes first).'),
         notes: z.string().max(1000).optional(),
+        link: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe(
+            'A URL that opens this workout in another app or site, shown as a button in the app: e.g. the workout\'s Garmin Connect page (https://connect.garmin.com/modern/workout/<id>) or any app\'s own link (myapp://...). Ask the user for it; never guess an id. Omit to keep the current link (none for a new workout); "" removes it.',
+          ),
         exercises: z.array(exerciseSchema).max(50).describe('Steps in Garmin order.'),
       },
     },

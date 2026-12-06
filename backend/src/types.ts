@@ -21,6 +21,8 @@ export interface Workout {
   name: string;
   position: number;
   notes: string;
+  /** A URL that opens this workout elsewhere (e.g. Garmin Connect); '' = none. */
+  link: string;
   exercises: WorkoutExercise[];
 }
 

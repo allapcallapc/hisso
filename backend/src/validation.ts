@@ -32,6 +32,23 @@ function parseText(raw: unknown, label: string): Parsed<string> {
   return ok(raw.trim());
 }
 
+/** Schemes that run code or reach local files rather than open an app. */
+const BLOCKED_LINK_SCHEMES = ["javascript", "vbscript", "data", "file", "content", "blob"];
+
+/**
+ * Any absolute URL (https:, or an app's own scheme); "" = none, and
+ * null = not given (an update then keeps the stored link).
+ */
+function parseLink(raw: unknown): Parsed<string | null> {
+  if (raw === undefined || raw === null) return ok(null);
+  const text = parseText(raw, "link");
+  if (!text.ok || text.value === "") return text;
+  const scheme = /^([a-z][a-z0-9+.-]*):\S+$/i.exec(text.value)?.[1].toLowerCase();
+  if (!scheme) return fail("link must be a URL, e.g. https://... or an app link like myapp://...");
+  if (BLOCKED_LINK_SCHEMES.includes(scheme)) return fail(`link can't be a ${scheme}: URL.`);
+  return text;
+}
+
 export interface EquipmentInput {
   name: string;
   kind: EquipmentKind;
@@ -98,6 +115,8 @@ export interface WorkoutInput {
   name: string;
   position: number;
   notes: string;
+  /** null = not given: a new workout gets none, an update keeps its link. */
+  link: string | null;
   exercises: ExerciseInput[];
 }
 
@@ -148,6 +167,8 @@ export function parseWorkout(body: unknown): Parsed<WorkoutInput> {
   }
   const notes = parseText(body.notes, "notes");
   if (!notes.ok) return notes;
+  const link = parseLink(body.link);
+  if (!link.ok) return link;
   if (!Array.isArray(body.exercises)) return fail("exercises must be a list.");
   if (body.exercises.length > 50) return fail("At most 50 exercises per workout.");
   const exercises: ExerciseInput[] = [];
@@ -156,7 +177,7 @@ export function parseWorkout(body: unknown): Parsed<WorkoutInput> {
     if (!parsed.ok) return parsed;
     exercises.push(parsed.value);
   }
-  return ok({ name: name.value, position, notes: notes.value, exercises });
+  return ok({ name: name.value, position, notes: notes.value, link: link.value, exercises });
 }
 
 export interface SetInput {
