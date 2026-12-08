@@ -250,6 +250,34 @@ void main() {
     expect(lastPut(), {'exerciseName': 'Curl', 'setNumber': 1, 'load': 21.0, 'status': 'up', 'equipmentId': 2});
   });
 
+  testWidgets('switching an uneven pair to by hand keeps both dumbbells', (tester) async {
+    await pumpWorkout(tester);
+    await tester.tap(find.byKey(const Key('strip-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('panel-load-up')));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('panel-equipment')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('equipment-option-manual')));
+    await tester.pumpAndSettle();
+    expect(find.text('12+30'), findsOneWidget);
+    expect(find.textContaining('42 on Garmin'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('status-keep')));
+    await tester.pumpAndSettle();
+    expect(lastPut()['load'], 21.0);
+  });
+
+  testWidgets('a weight entered by hand is never shown as a pair', (tester) async {
+    await pumpWorkout(tester, resumedSets: [
+      {'exerciseName': 'Curl', 'setNumber': 1, 'load': 11, 'status': 'keep'},
+    ]);
+    await tester.tap(find.byKey(const Key('strip-1')));
+    await tester.pumpAndSettle();
+    // 11 is 10 + 12's average, but it was typed, not lifted as that pair.
+    expect(find.text('1: 11 ='), findsOneWidget);
+  });
+
   testWidgets('by hand, two different dumbbells are typed as 25+30', (tester) async {
     await pumpWorkout(tester);
     await tester.tap(find.byKey(const Key('strip-1')));

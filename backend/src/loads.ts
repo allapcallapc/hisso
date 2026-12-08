@@ -123,7 +123,6 @@ export function pairLoads(weights: number[]): number[] {
   return loads;
 }
 
-
 /** The available load closest to `target` (ties go to the lighter one). */
 export function snap(loads: number[], target: number): number {
   if (loads.length === 0) return target;
@@ -170,6 +169,8 @@ export function garminWeight(
   garminCount: number,
 ): number {
   // One implement's weight (or one entered by hand) times how many count.
-  if (equipment == null || equipment.kind === "weights") return toLb(toUnits(load) * garminCount);
+  // Multiplied before rounding: an uneven pair's load can have three
+  // decimals (22 + 24.75 -> 23.375), whose double is exact (46.75).
+  if (equipment == null || equipment.kind === "weights") return toLb(toUnits(load * garminCount));
   return load;
 }

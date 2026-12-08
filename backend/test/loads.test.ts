@@ -99,6 +99,12 @@ describe("loadsFor", () => {
     expect(garminWeight(dumbbells, 26.25, 2)).toBe(52.5);
   });
 
+  test("a three-decimal pair load still gives the exact Garmin number", () => {
+    // 22 + 24.75 (2.75 lb steps) = 23.375 per dumbbell.
+    expect(pairLoads([22, 24.75])).toEqual([22, 23.375, 24.75]);
+    expect(garminWeight(dumbbells, 23.375, 2)).toBe(46.75);
+  });
+
   test("bodyweight and missing equipment have no loads", () => {
     expect(loadsFor(null)).toEqual([]);
     expect(loadsFor({ ...barbell, kind: "bodyweight" })).toEqual([]);

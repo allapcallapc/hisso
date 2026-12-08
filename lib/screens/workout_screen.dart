@@ -325,9 +325,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   }
 
   /// [set]'s load as lifted: "25+27.5" for an uneven pair of dumbbells.
-  /// A set without equipment is taken as the exercise's own (older logs).
+  /// A set without equipment was entered by hand (or predates uneven
+  /// pairs), so it's never split into dumbbells.
   String _setLoadText(PlannedExercise planned, LoggedSet set) {
-    final id = set.equipmentId ?? planned.exercise.equipmentId;
+    final id = set.equipmentId;
     Equipment? equipment;
     for (final option in _plan?.equipment ?? const <EquipmentLoads>[]) {
       if (option.equipment.id == id) equipment = option.equipment;
@@ -674,11 +675,15 @@ class _LoadEditorState extends State<LoadEditor> {
     if (loads.isNotEmpty) {
       load = loads.reduce((a, b) => (b - _load).abs() < (a - _load).abs() ? b : a);
     }
+    // To by hand from an uneven pair: "25+27.5", which _parseWeight takes
+    // back exactly (its average may have three decimals: 23.375).
+    final text = formatSetLoad(load,
+        equipment: _option?.equipment, garminCount: widget.planned.exercise.garminCount);
     setState(() {
       _equipmentId = option?.equipment.id;
       _load = load;
       _error = null;
-      _controller.text = _fieldText(load);
+      _controller.text = option == null && load != 0 ? text : _fieldText(load);
     });
     widget.onChanged(load, _equipmentId);
   }
@@ -752,9 +757,12 @@ class _LoadEditorState extends State<LoadEditor> {
     final pairs = planned.equipment == null && planned.exercise.garminCount == 2;
     if (planned.isBodyweight) {
       helper = '0 = bodyweight only';
+    } else if (pairs) {
+      // Always there, as it's why the keyboard has letters.
+      helper = '${_error == null ? '${formatWeight(garmin)} on Garmin · ' : ''}'
+          'e.g. 25+30 for two different dumbbells';
     } else if (_error == null && garmin != _load) {
-      helper = '${formatWeight(garmin)} on Garmin'
-          '${pairs ? ' · e.g. 25+30 for two different dumbbells' : ''}';
+      helper = '${formatWeight(garmin)} on Garmin';
     }
     return TextField(
       key: _key('load-field'),

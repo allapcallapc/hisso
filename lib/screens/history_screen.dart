@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/equipment.dart';
 import '../models/plan.dart';
 import '../services/hisso_service.dart';
 import '../utils/format.dart';
@@ -77,6 +78,9 @@ class ExerciseHistoryScreen extends StatefulWidget {
 
 class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
   List<PastSession>? _sessions;
+  // To show an uneven pair of dumbbells as the two it was; without it
+  // (failed to load), loads show as logged.
+  Map<int, Equipment> _equipment = const {};
   String? _error;
 
   @override
@@ -84,13 +88,27 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
-        final sessions = await widget.service.getHistory(widget.exercise);
-        if (mounted) setState(() => _sessions = sessions);
+        final (sessions, equipment) = await (
+          widget.service.getHistory(widget.exercise),
+          widget.service.listEquipment().then<List<Equipment>>((e) => e, onError: (_) => const <Equipment>[]),
+        ).wait;
+        if (mounted) {
+          setState(() {
+            _sessions = sessions;
+            _equipment = {for (final q in equipment) q.id: q};
+          });
+        }
       } catch (e) {
         if (mounted) setState(() => _error = e.toString());
       }
     });
   }
+
+  /// A set's load; one lifted with dumbbells that isn't one of their
+  /// weights can only be an uneven pair (both counting on the Garmin; the
+  /// history doesn't know the exercise's garminCount), shown as "25+27.5".
+  String _loadText(LoggedSet set) =>
+      formatSetLoad(set.load, equipment: _equipment[set.equipmentId], garminCount: 2);
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +154,7 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text('${formatDate(session.date)} · ${session.workoutName}'),
-                        subtitle: Text(describeSets(session.sets)),
+                        subtitle: Text(describeSets(session.sets, loadText: _loadText)),
                       ),
                   ],
                 ),

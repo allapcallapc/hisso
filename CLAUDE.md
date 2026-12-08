@@ -123,6 +123,8 @@ Garmin and how to build it.
   dumbbell at a time. The app shows it as "25 + 27.5" (`splitPair`), and
   by hand takes "25+30". `GET /workouts/:id/plan`'s `equipment` list keeps
   one dumbbell's loads; the app pairs them (`EquipmentLoads.forGarminCount`).
+  An app older than this (0.6.0 and before) reads a pair load as one
+  dumbbell, so update the APK along with the release that deploys it.
 - **Progression** (`backend/src/loads.ts` + `plan.ts`, both pure and unit
   tested): each set is logged with a status `up`/`keep`/`down`. Next time:
   every *planned* set logged `up` -> the next buildable load above the last
