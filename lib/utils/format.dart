@@ -21,10 +21,11 @@ String? describeBuild(PlannedExercise planned, double load, {BarbellBuild? build
       return '${b.perSide.map(formatWeight).join(' + ')} per side '
           '(bar ${formatWeight(b.bar)})';
     case EquipmentKind.weights:
-      final count = planned.exercise.garminCount;
-      return count == 2
-          ? '2 × ${formatWeight(load)} (${equipment!.name})'
-          : '${formatWeight(load)} (${equipment!.name})';
+      if (planned.exercise.garminCount != 2) return '${formatWeight(load)} (${equipment!.name})';
+      final pair = splitPair(equipment!.weights, load);
+      return pair == null || pair.$1 == pair.$2
+          ? '2 × ${formatWeight(load)} (${equipment.name})'
+          : '${formatWeight(pair.$1)} + ${formatWeight(pair.$2)} (${equipment.name})';
     default:
       return null;
   }
@@ -47,6 +48,21 @@ String formatDate(String backendTimestamp) {
 /// A logged load for display: 0 means bodyweight only ("BW").
 String formatLoad(double load) => load == 0 ? 'BW' : formatWeight(load);
 
-/// "78 ↑ · 78 ↑ · 83 =" - a session's sets at a glance.
-String describeSets(List<LoggedSet> sets) =>
-    sets.map((s) => '${formatLoad(s.load)} ${s.status.symbol}').join(' · ');
+/// A logged load for display, given what it was lifted with: an uneven
+/// pair of dumbbells (both counting on the Garmin) reads "25+27.5", the
+/// dumbbells it was; anything else as [formatLoad].
+String formatSetLoad(double load, {Equipment? equipment, int garminCount = 1}) {
+  if (garminCount == 2 && equipment?.kind == EquipmentKind.weights) {
+    final pair = splitPair(equipment!.weights, load);
+    if (pair != null && pair.$1 != pair.$2) {
+      return '${formatWeight(pair.$1)}+${formatWeight(pair.$2)}';
+    }
+  }
+  return formatLoad(load);
+}
+
+/// "78 ↑ · 78 ↑ · 83 =" - a session's sets at a glance; [loadText] formats
+/// each set's load (default [formatLoad]).
+String describeSets(List<LoggedSet> sets, {String Function(LoggedSet set)? loadText}) => sets
+    .map((s) => '${loadText?.call(s) ?? formatLoad(s.load)} ${s.status.symbol}')
+    .join(' · ');

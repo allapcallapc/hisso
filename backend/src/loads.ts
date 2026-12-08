@@ -86,18 +86,43 @@ export function buildBarbell(
   return perSide ? { bar: barWeight, perSide } : null;
 }
 
-/** Every load this equipment can be set to, ascending. Empty = no weight. */
-export function loadsFor(equipment: Equipment | null): number[] {
+/**
+ * Every load this equipment can be set to, ascending. Empty = no weight.
+ * `garminCount` 2 (both dumbbells count) adds uneven pairs: see pairLoads.
+ */
+export function loadsFor(equipment: Equipment | null, garminCount = 1): number[] {
   if (!equipment) return [];
   switch (equipment.kind) {
     case "barbell":
       return barbellLoads(equipment.barWeight ?? 0, equipment.plates);
-    case "weights":
-      return [...new Set(equipment.weights.filter((w) => w > 0))].sort((a, b) => a - b);
+    case "weights": {
+      const weights = [...new Set(equipment.weights.filter((w) => w > 0))].sort((a, b) => a - b);
+      return garminCount === 2 ? pairLoads(weights) : weights;
+    }
     default:
       return [];
   }
 }
+
+/**
+ * Loads for a pair of adjustable dumbbells that needn't match: one
+ * dumbbell may sit one weight above the other. A pair's load stays "per
+ * dumbbell" (so the Garmin number is still load x 2, and older history
+ * keeps its meaning): an uneven pair is the average of its two weights,
+ * e.g. 25 + 27.5 -> 26.25 (52.5 on the Garmin). So progression steps one
+ * dumbbell at a time: 25/25 -> 25/27.5 -> 27.5/27.5. The app shows an
+ * uneven pair as "25 + 27.5" (`splitPair` in lib/utils/loads.dart).
+ * `weights` = one dumbbell's weights, ascending and distinct.
+ */
+export function pairLoads(weights: number[]): number[] {
+  const loads: number[] = [];
+  weights.forEach((w, i) => {
+    if (i > 0) loads.push((weights[i - 1] + w) / 2);
+    loads.push(w);
+  });
+  return loads;
+}
+
 
 /** The available load closest to `target` (ties go to the lighter one). */
 export function snap(loads: number[], target: number): number {

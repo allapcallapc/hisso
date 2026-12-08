@@ -31,3 +31,29 @@ BarbellBuild? buildBarbell(double total, double barWeight, List<PlatePair> plate
   final perSide = best[target];
   return perSide == null ? null : BarbellBuild(bar: barWeight, perSide: perSide);
 }
+
+/// Loads for a pair of dumbbells that needn't match, one dumbbell at most
+/// one weight above the other: an uneven pair is the average of its two
+/// weights (25 + 27.5 -> 26.25), so a load stays "per dumbbell" and the
+/// Garmin number stays load × 2. [weights] = one dumbbell's weights,
+/// ascending and distinct. Mirrors `pairLoads` in backend/src/loads.ts.
+List<double> pairLoads(List<double> weights) => [
+      for (var i = 0; i < weights.length; i++) ...[
+        if (i > 0) (weights[i - 1] + weights[i]) / 2,
+        weights[i],
+      ],
+    ];
+
+/// The two dumbbells making up a [pairLoads] load, lighter first:
+/// `(w, w)` when it's one of [weights], the neighbouring weights an uneven
+/// pair averages to, else null (a weight the dumbbells can't make).
+(double, double)? splitPair(List<double> weights, double load) {
+  int units(double lb) => (lb * 100).round();
+  final sorted = weights.where((w) => w > 0).toSet().toList()..sort();
+  final target = units(load * 2);
+  if (sorted.any((w) => units(w * 2) == target)) return (load, load);
+  for (var i = 1; i < sorted.length; i++) {
+    if (units(sorted[i - 1] + sorted[i]) == target) return (sorted[i - 1], sorted[i]);
+  }
+  return null;
+}

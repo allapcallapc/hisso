@@ -34,4 +34,21 @@ void main() {
     expect(buildBarbell(20, 28, plates), isNull);
     expect(buildBarbell(29, 28, plates), isNull);
   });
+
+  test('pairLoads adds uneven pairs between neighbouring weights', () {
+    expect(pairLoads([25, 27.5, 30]), [25, 26.25, 27.5, 28.75, 30]);
+    expect(pairLoads([10]), [10]);
+    expect(pairLoads([]), isEmpty);
+  });
+
+  test('splitPair finds the dumbbells a pair load is made of', () {
+    const weights = [25.0, 27.5, 30.0];
+    expect(splitPair(weights, 27.5), (27.5, 27.5));
+    expect(splitPair(weights, 26.25), (25.0, 27.5));
+    expect(splitPair(weights, 28.75), (27.5, 30.0));
+    // Nothing the dumbbells can make.
+    expect(splitPair(weights, 20), isNull);
+    // 2.75 lb steps: 22 + 24.75 = 23.375 per dumbbell.
+    expect(splitPair([22, 24.75], 23.375), (22.0, 24.75));
+  });
 }

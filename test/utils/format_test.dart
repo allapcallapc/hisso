@@ -22,6 +22,8 @@ void main() {
   group('describeBuild', () {
     const bar = Equipment(id: 1, name: 'Bar', kind: EquipmentKind.barbell, barWeight: 28);
     const dumbbells = Equipment(id: 2, name: 'Dumbbells', kind: EquipmentKind.weights);
+    const pair = Equipment(
+        id: 2, name: 'Dumbbells', kind: EquipmentKind.weights, weights: [25, 27.5, 30]);
 
     test('barbell lists plates per side', () {
       expect(
@@ -36,6 +38,18 @@ void main() {
     test('dumbbells say how many', () {
       expect(describeBuild(planned(dumbbells, garminCount: 2), 30), '2 × 30 (Dumbbells)');
       expect(describeBuild(planned(dumbbells), 30), '30 (Dumbbells)');
+    });
+
+    test('an uneven pair of dumbbells names both', () {
+      expect(describeBuild(planned(pair, garminCount: 2), 26.25), '25 + 27.5 (Dumbbells)');
+      expect(describeBuild(planned(pair, garminCount: 2), 27.5), '2 × 27.5 (Dumbbells)');
+    });
+
+    test('formatSetLoad shows an uneven pair as the two dumbbells', () {
+      expect(formatSetLoad(26.25, equipment: pair, garminCount: 2), '25+27.5');
+      expect(formatSetLoad(27.5, equipment: pair, garminCount: 2), '27.5');
+      expect(formatSetLoad(26.25, equipment: pair), '26.25');
+      expect(formatSetLoad(0), 'BW');
     });
 
     test('nothing to say without equipment', () {

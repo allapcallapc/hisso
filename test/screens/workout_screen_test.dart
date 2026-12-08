@@ -226,10 +226,45 @@ void main() {
     // 10 + 8 in each hand; the Curl logs both dumbbells on the Garmin.
     await tester.enterText(find.byKey(const Key('panel-load-field')), '18');
     await tester.pump();
-    expect(find.text('36 on Garmin'), findsOneWidget);
+    expect(find.textContaining('36 on Garmin'), findsOneWidget);
     await tester.tap(find.byKey(const Key('status-keep')));
     await tester.pumpAndSettle();
     expect(lastPut(), {'exerciseName': 'Curl', 'setNumber': 1, 'load': 18.0, 'status': 'keep', 'equipmentId': null});
+  });
+
+  testWidgets('both dumbbells counting steps one dumbbell at a time', (tester) async {
+    await pumpWorkout(tester);
+    await tester.tap(find.byKey(const Key('strip-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('24'), findsOneWidget);
+    expect(find.text('2 × 12 (Dumbbells)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('panel-load-up')));
+    await tester.pump();
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('12 + 30 (Dumbbells)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('status-up')));
+    await tester.pumpAndSettle();
+    // Logged per dumbbell, so the Garmin number is still load × 2.
+    expect(lastPut(), {'exerciseName': 'Curl', 'setNumber': 1, 'load': 21.0, 'status': 'up', 'equipmentId': 2});
+  });
+
+  testWidgets('by hand, two different dumbbells are typed as 25+30', (tester) async {
+    await pumpWorkout(tester);
+    await tester.tap(find.byKey(const Key('strip-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('panel-equipment')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('equipment-option-manual')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('panel-load-field')), '25+30');
+    await tester.pump();
+    expect(find.textContaining('55 on Garmin'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('status-keep')));
+    await tester.pumpAndSettle();
+    expect(lastPut(), {'exerciseName': 'Curl', 'setNumber': 1, 'load': 27.5, 'status': 'keep', 'equipmentId': null});
   });
 
   testWidgets('logging every set shows the end, and Finish forgets the open workout', (tester) async {

@@ -74,7 +74,8 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', Strin
           'garminCount': 2,
           'startWeight': 12,
           'equipment': dumbbellsJson,
-          'loads': [10, 12, 30],
+          // Both dumbbells count: uneven pairs (10+12, 12+30) are loads too.
+          'loads': [10, 11, 12, 21, 30],
           'suggestion': {'load': 12, 'garmin': 24, 'build': null},
           'last': null,
         },

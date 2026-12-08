@@ -1,3 +1,4 @@
+import '../utils/loads.dart';
 import 'equipment.dart';
 import 'workout.dart';
 
@@ -171,6 +172,13 @@ class EquipmentLoads {
 
   /// Ascending; empty for bodyweight.
   final List<double> loads;
+
+  /// The loads for an exercise with [garminCount] implements: both
+  /// dumbbells counting adds uneven pairs (see [pairLoads]).
+  EquipmentLoads forGarminCount(int garminCount) =>
+      garminCount == 2 && equipment.kind == EquipmentKind.weights
+          ? EquipmentLoads(equipment: equipment, loads: pairLoads(loads))
+          : this;
 
   factory EquipmentLoads.fromJson(Map<String, dynamic> json) => EquipmentLoads(
         equipment: Equipment.fromJson(json),

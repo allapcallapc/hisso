@@ -115,6 +115,14 @@ Garmin and how to build it.
   included) or one implement's weight. The Garmin number is the load, times
   `garminCount` (1 or 2, per exercise) for `weights` equipment and for a
   weight entered by hand.
+- **Uneven dumbbell pairs**: for an exercise with `garminCount` 2 on
+  `weights` equipment, the two dumbbells may differ by one weight
+  (`pairLoads`): an uneven pair's load is the average of the two
+  (25 + 27.5 -> 26.25), so `load` stays "per dumbbell", the Garmin number
+  stays load x 2, history needs no migration, and progression steps one
+  dumbbell at a time. The app shows it as "25 + 27.5" (`splitPair`), and
+  by hand takes "25+30". `GET /workouts/:id/plan`'s `equipment` list keeps
+  one dumbbell's loads; the app pairs them (`EquipmentLoads.forGarminCount`).
 - **Progression** (`backend/src/loads.ts` + `plan.ts`, both pure and unit
   tested): each set is logged with a status `up`/`keep`/`down`. Next time:
   every *planned* set logged `up` -> the next buildable load above the last
@@ -142,9 +150,10 @@ Garmin and how to build it.
   "open" button (`lib/widgets/workout_link_button.dart`).
 - **Rotation**: `GET /plan/next` = the workout after the last one that got
   sets logged, in `position` order.
-- The barbell plate breakdown exists twice on purpose: `backend/src/loads.ts`
-  (suggestions) and `lib/utils/loads.dart` (the set sheet, for loads stepped
-  to on the phone). Keep them in step.
+- The barbell plate breakdown and the dumbbell pairs (`pairLoads`) exist
+  twice on purpose: `backend/src/loads.ts` (suggestions) and
+  `lib/utils/loads.dart` (the set sheet, for loads stepped to on the
+  phone). Keep them in step.
 
 ## CI setup still to do on a fresh clone of this repo
 

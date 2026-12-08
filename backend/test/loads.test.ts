@@ -5,6 +5,7 @@ import {
   buildBarbell,
   garminWeight,
   loadsFor,
+  pairLoads,
   nextLoad,
   sessionStatus,
   snap,
@@ -81,6 +82,21 @@ describe("kilogram plates in pounds", () => {
 describe("loadsFor", () => {
   test("weights are deduplicated and sorted", () => {
     expect(loadsFor(dumbbells)).toEqual([2, 3, 5, 8, 10, 12, 30]);
+  });
+
+  test("both dumbbells counting adds uneven pairs, one step apart", () => {
+    // 2+3, 3+5, ... averaged per dumbbell: the Garmin still gets load x 2.
+    expect(loadsFor(dumbbells, 2)).toEqual([2, 2.5, 3, 4, 5, 6.5, 8, 9, 10, 11, 12, 21, 30]);
+    expect(loadsFor(barbell, 2)).toEqual(loadsFor(barbell));
+  });
+
+  test("an uneven pair is one step: one dumbbell up at a time", () => {
+    const loads = pairLoads([25, 27.5, 30]);
+    expect(loads).toEqual([25, 26.25, 27.5, 28.75, 30]);
+    expect(nextLoad(loads, 25, "up")).toBe(26.25);
+    expect(nextLoad(loads, 26.25, "up")).toBe(27.5);
+    expect(nextLoad(loads, 26.25, "down")).toBe(25);
+    expect(garminWeight(dumbbells, 26.25, 2)).toBe(52.5);
   });
 
   test("bodyweight and missing equipment have no loads", () => {

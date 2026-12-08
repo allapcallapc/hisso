@@ -114,7 +114,7 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
                               Text('Heaviest set per session (lb)',
                                   style: Theme.of(context).textTheme.labelLarge),
                               Text(
-                                'Bar total, or one dumbbell - not the Garmin number for exercises logged with both.',
+                                'Bar total, or one dumbbell (a pair that didn\'t match: their average) - not the Garmin number for exercises logged with both.',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                               const SizedBox(height: 12),

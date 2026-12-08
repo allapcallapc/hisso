@@ -30,7 +30,7 @@ const exerciseSchema = z.object({
   notes: z.string().max(1000).optional().describe('The Garmin step notes.'),
   rest: z.string().max(1000).optional().describe('Rest between sets, e.g. "90s".'),
   equipmentId: z.number().int().nullable().optional().describe('Id of the equipment used (see list_equipment); null for none.'),
-  garminCount: z.union([z.literal(1), z.literal(2)]).optional().describe('For dumbbells: 1 if the Garmin gets one dumbbell\'s weight, 2 if both added. Default 1.'),
+  garminCount: z.union([z.literal(1), z.literal(2)]).optional().describe('For dumbbells: 1 if the Garmin gets one dumbbell\'s weight, 2 if both added. Default 1. With 2, the two dumbbells may differ by one weight (e.g. 25 + 27.5), so progression steps one dumbbell at a time.'),
   startWeight: weight.nullable().optional().describe('Load (one implement, or barbell total) to suggest before there is any history.'),
 });
 
@@ -150,7 +150,7 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Get exercise history',
       description:
-        'Gets the logged sessions of one exercise, newest first: per set, the load and a status ("up" = ready to go up, "keep", "down" = too heavy). Use it to review progress or spot a stalled lift.',
+        'Gets the logged sessions of one exercise, newest first: per set, the load and a status ("up" = ready to go up, "keep", "down" = too heavy). The load is the barbell total or ONE dumbbell; for a pair of dumbbells that did not match it is their average (26.25 = 25 + 27.5). Use it to review progress or spot a stalled lift.',
       inputSchema: {
         exercise: z.string().min(1).max(100),
         limit: z.number().int().min(1).max(500).optional().describe('Max sessions (default 50).'),

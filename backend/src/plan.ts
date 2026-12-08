@@ -49,7 +49,7 @@ export function planExercise(
   equipment: Equipment | null,
   last: PastSession | null,
 ): PlannedExercise {
-  const loads = loadsFor(equipment);
+  const loads = loadsFor(equipment, exercise.garminCount);
   let suggestion: Suggestion | null = null;
   if (equipment?.kind !== "bodyweight") {
     const load = suggestLoad(exercise, loads, last);

@@ -83,7 +83,18 @@ describe("planExercise", () => {
       dumbbells,
       session([1, 12, "up"], [2, 12, "up"]),
     );
-    expect(planned.suggestion).toEqual({ load: 30, garmin: 60, build: null });
+    // One dumbbell up at a time: 12 + 12 -> 12 + 30, i.e. 21 per dumbbell.
+    expect(planned.suggestion).toEqual({ load: 21, garmin: 42, build: null });
+    expect(planned.loads).toEqual([10, 11, 12, 21, 30]);
+  });
+
+  test("dumbbells: one counting on the Garmin never pairs", () => {
+    const planned = planExercise(
+      { ...exercise, sets: 2, equipmentId: 2, garminCount: 1 },
+      dumbbells,
+      session([1, 12, "up"], [2, 12, "up"]),
+    );
+    expect(planned.suggestion).toEqual({ load: 30, garmin: 30, build: null });
   });
 
   test("bodyweight never gets a suggestion", () => {

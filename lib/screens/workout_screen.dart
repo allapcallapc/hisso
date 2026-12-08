@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../models/equipment.dart';
 import '../models/plan.dart';
 import '../services/active_workout.dart';
 import '../services/hisso_service.dart';
@@ -323,6 +324,18 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     );
   }
 
+  /// [set]'s load as lifted: "25+27.5" for an uneven pair of dumbbells.
+  /// A set without equipment is taken as the exercise's own (older logs).
+  String _setLoadText(PlannedExercise planned, LoggedSet set) {
+    final id = set.equipmentId ?? planned.exercise.equipmentId;
+    Equipment? equipment;
+    for (final option in _plan?.equipment ?? const <EquipmentLoads>[]) {
+      if (option.equipment.id == id) equipment = option.equipment;
+    }
+    return formatSetLoad(set.load,
+        equipment: equipment, garminCount: planned.exercise.garminCount);
+  }
+
   Widget _buildCurrent(BuildContext context, PlannedExercise planned) {
     final theme = Theme.of(context);
     final exercise = planned.exercise;
@@ -370,7 +383,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               if (last != null) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Last (${formatDate(last.date)}): ${describeSets(last.sets)}',
+                  'Last (${formatDate(last.date)}): '
+                  '${describeSets(last.sets, loadText: (s) => _setLoadText(planned, s))}',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -385,7 +399,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                     for (final set in logged)
                       ActionChip(
                         key: Key('logged-${set.setNumber}'),
-                        label: Text('${set.setNumber}: ${formatLoad(set.load)} ${set.status.symbol}'),
+                        label: Text('${set.setNumber}: ${_setLoadText(planned, set)} ${set.status.symbol}'),
                         onPressed: () => _editSet(planned, set),
                       ),
                   ],
@@ -584,11 +598,13 @@ class _LoadEditorState extends State<LoadEditor> {
   late final _controller = TextEditingController(text: _fieldText(widget.initialLoad));
   String? _error;
 
-  /// The options, plus the exercise's own equipment if they don't have it
-  /// (a plan from an older backend).
+  /// The options (with uneven dumbbell pairs when both count on the
+  /// Garmin), plus the exercise's own equipment if they don't have it (a
+  /// plan from an older backend).
   List<EquipmentLoads> get _options {
     final own = widget.planned.equipment;
-    final options = widget.options;
+    final count = widget.planned.exercise.garminCount;
+    final options = [for (final o in widget.options) o.forGarminCount(count)];
     if (own == null || options.any((o) => o.equipment.id == own.id)) return options;
     return [...options, EquipmentLoads(equipment: own, loads: widget.planned.loads)];
   }
@@ -629,7 +645,7 @@ class _LoadEditorState extends State<LoadEditor> {
     if (trimmed.isEmpty && _planned.isBodyweight) {
       value = 0;
     } else {
-      final parsed = double.tryParse(trimmed);
+      final parsed = _parseWeight(trimmed);
       if (parsed != null && parsed >= 0 && parsed <= 2000) value = parsed;
     }
     setState(() {
@@ -637,6 +653,18 @@ class _LoadEditorState extends State<LoadEditor> {
       if (value != null) _load = value;
     });
     widget.onChanged(value, _equipmentId);
+  }
+
+  /// A typed weight; by hand with both dumbbells counting, "25+30" is a
+  /// pair that doesn't match, logged per dumbbell (27.5: 55 on the Garmin).
+  double? _parseWeight(String text) {
+    final parts = text.split('+');
+    if (parts.length == 2 && _option == null && widget.planned.exercise.garminCount == 2) {
+      final a = double.tryParse(parts[0].trim());
+      final b = double.tryParse(parts[1].trim());
+      return a == null || b == null || a < 0 || b < 0 ? null : (a + b) / 2;
+    }
+    return double.tryParse(text);
   }
 
   /// Switches to [option] (null = by hand), from the closest weight it has.
@@ -721,15 +749,20 @@ class _LoadEditorState extends State<LoadEditor> {
     final planned = _planned;
     final garmin = planned.garminFor(_load);
     String? helper;
+    final pairs = planned.equipment == null && planned.exercise.garminCount == 2;
     if (planned.isBodyweight) {
       helper = '0 = bodyweight only';
     } else if (_error == null && garmin != _load) {
-      helper = '${formatWeight(garmin)} on Garmin';
+      helper = '${formatWeight(garmin)} on Garmin'
+          '${pairs ? ' · e.g. 25+30 for two different dumbbells' : ''}';
     }
     return TextField(
       key: _key('load-field'),
       controller: _controller,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      // "+" for a pair of different dumbbells, which the number pad lacks.
+      keyboardType: pairs
+          ? TextInputType.text
+          : const TextInputType.numberWithOptions(decimal: true),
       style: widget.large ? theme.textTheme.headlineMedium : null,
       decoration: InputDecoration(
         // Bodyweight exercises can still be loaded (e.g. a plate held on
