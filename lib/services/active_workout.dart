@@ -20,18 +20,26 @@ class ActiveWorkoutStore {
   /// anyway, so there's nothing to come back to.
   static const maxAge = Duration(hours: 4);
 
-  /// Marks [workoutId] as open, now.
-  Future<void> save(int workoutId) => _storage.write(
-        key: _key,
-        value: jsonEncode({
-          'workoutId': workoutId,
-          'openedAt': _now().toUtc().toIso8601String(),
-        }),
-      );
+  /// Marks [workoutId] as open. Opening it again (resuming) keeps when it
+  /// was first opened, as the backend's session does.
+  Future<void> save(int workoutId) async {
+    final open = await entry();
+    if (open?.workoutId == workoutId) return;
+    await _storage.write(
+      key: _key,
+      value: jsonEncode({
+        'workoutId': workoutId,
+        'openedAt': _now().toUtc().toIso8601String(),
+      }),
+    );
+  }
 
   /// The open workout's id, or null when none was open in the last
   /// [maxAge] (or what's stored can't be read).
-  Future<int?> load() async {
+  Future<int?> load() async => (await entry())?.workoutId;
+
+  /// The open workout and when it was first opened, or null.
+  Future<({int workoutId, DateTime openedAt})?> entry() async {
     try {
       final raw = await _storage.read(key: _key);
       if (raw == null) return null;
@@ -41,13 +49,13 @@ class ActiveWorkoutStore {
         await clear();
         return null;
       }
-      return (json['workoutId'] as num).toInt();
+      return (workoutId: (json['workoutId'] as num).toInt(), openedAt: openedAt);
     } catch (_) {
       await clear();
       return null;
     }
   }
 
-  /// Called when the user leaves the workout on purpose.
+  /// Called when the user finishes or ends the workout.
   Future<void> clear() => _storage.delete(key: _key);
 }

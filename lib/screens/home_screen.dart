@@ -48,6 +48,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   WorkoutPlan? _next;
   List<Workout> _workouts = const [];
+
+  /// A workout left open (paused, or the app was closed mid-workout).
+  ({int workoutId, DateTime openedAt})? _open;
   bool _loading = true;
   String? _error;
 
@@ -55,7 +58,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _resumeActiveWorkout());
     if (widget.checkForUpdates) {
       // Runs once per launch so a sideloaded install (the app ships as a
       // GitHub Release APK, not through the Play Store) still hears about
@@ -72,11 +74,10 @@ class _HomeScreenState extends State<HomeScreen> {
     await showUpdateAvailableDialog(context, updateService, update);
   }
 
-  /// Back in the app mid-workout (Android may have killed it in the
-  /// background): reopen that workout instead of staying on Home.
-  Future<void> _resumeActiveWorkout() async {
-    final workoutId = await _activeWorkout.load();
-    if (workoutId != null && mounted) _startWorkout(workoutId);
+  /// Ends the open workout: what was logged stays logged.
+  Future<void> _endOpenWorkout() async {
+    await _activeWorkout.clear();
+    if (mounted) setState(() => _open = null);
   }
 
   Future<void> _load() async {
@@ -86,10 +87,14 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     try {
       final results = await Future.wait([_service.getNextPlan(), _service.listWorkouts()]);
+      final open = await _activeWorkout.entry();
       if (!mounted) return;
+      final workouts = results[1] as List<Workout>;
       setState(() {
         _next = results[0] as WorkoutPlan?;
-        _workouts = results[1] as List<Workout>;
+        _workouts = workouts;
+        // Only a workout that still exists.
+        _open = open != null && workouts.any((w) => w.id == open.workoutId) ? open : null;
         _loading = false;
       });
     } catch (e) {
@@ -101,12 +106,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _open(Widget screen) async {
+  Future<void> _push(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     if (mounted) _load();
   }
 
-  void _startWorkout(int workoutId) => _open(
+  void _startWorkout(int workoutId) => _push(
         WorkoutScreen(
           service: _service,
           workoutId: workoutId,
@@ -125,9 +130,9 @@ class _HomeScreenState extends State<HomeScreen> {
             onSelected: (value) {
               switch (value) {
                 case 'equipment':
-                  _open(EquipmentScreen(service: _service));
+                  _push(EquipmentScreen(service: _service));
                 case 'history':
-                  _open(HistoryScreen(service: _service));
+                  _push(HistoryScreen(service: _service));
                 case 'disconnect':
                   // An open workout belongs to this backend.
                   _activeWorkout.clear();
@@ -164,12 +169,20 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
     final next = _next;
+    final open = _open;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (next == null)
+          if (open != null)
+            _OpenWorkoutCard(
+              name: _workouts.firstWhere((w) => w.id == open.workoutId).name,
+              openedAt: open.openedAt,
+              onResume: () => _startWorkout(open.workoutId),
+              onEnd: _endOpenWorkout,
+            )
+          else if (next == null)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Text(
@@ -238,6 +251,72 @@ class _NextWorkoutCard extends StatelessWidget {
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Start'),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A workout left open: resume it, or end it (what was logged stays).
+class _OpenWorkoutCard extends StatelessWidget {
+  const _OpenWorkoutCard({
+    required this.name,
+    required this.openedAt,
+    required this.onResume,
+    required this.onEnd,
+  });
+
+  final String name;
+  final DateTime openedAt;
+  final VoidCallback onResume;
+  final VoidCallback onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final minutes = DateTime.now().difference(openedAt).inMinutes;
+    final ago = minutes < 1
+        ? 'just now'
+        : minutes < 60
+            ? '$minutes min ago'
+            : '${minutes ~/ 60} h ${minutes % 60} min ago';
+    return Card(
+      key: const Key('open-workout'),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.primary),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('In progress · started $ago', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 4),
+            Text(name, style: theme.textTheme.headlineMedium),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    key: const Key('resume'),
+                    onPressed: onResume,
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Resume'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    key: const Key('end-workout'),
+                    onPressed: onEnd,
+                    child: const Text('End it'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

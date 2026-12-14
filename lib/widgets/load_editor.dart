@@ -48,6 +48,10 @@ class _LoadEditorState extends State<LoadEditor> {
   late final TextEditingController _controller;
   String? _error;
 
+  /// Without a handle, the tray shows the kind of piece in the build only,
+  /// until this asks for the other kind too.
+  bool _allKinds = false;
+
   List<Equipment> get _items => widget.items;
   List<Equipment> get _handles => [for (final i in _items) if (i.isHandle) i];
   Equipment? get _handle => handleOf(_items, _handleId);
@@ -151,43 +155,6 @@ class _LoadEditorState extends State<LoadEditor> {
     _emit();
   }
 
-  Future<void> _pickHandle() async {
-    // A sentinel: the sheet returning null means "dismissed".
-    const none = -1;
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(title: Text('On a handle?', style: Theme.of(context).textTheme.titleMedium)),
-            for (final handle in _handles)
-              ListTile(
-                key: Key('handle-option-${handle.id}'),
-                leading: Icon(handle.id == _handleId
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked),
-                title: Text(handle.name),
-                subtitle: Text('${formatWeight(handle.weight)} lb'),
-                onTap: () => Navigator.pop(context, handle.id),
-              ),
-            ListTile(
-              key: const Key('handle-option-none'),
-              leading: Icon(
-                  _handleId == null ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-              title: const Text('No handle'),
-              subtitle: const Text('Fixed dumbbells, a plate held, bodyweight'),
-              onTap: () => Navigator.pop(context, none),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (picked == null || !mounted) return;
-    final handleId = picked == none ? null : picked;
-    if (handleId != _handleId) _rebuild(_holding, handleId);
-  }
-
   @override
   Widget build(BuildContext context) {
     final pieces = _pieces;
@@ -215,48 +182,83 @@ class _LoadEditorState extends State<LoadEditor> {
     );
   }
 
+  /// How it's held and on which handle, in one line ("Balanced · Barbell");
+  /// tapping it opens [_editSetup]. They rarely change mid-workout.
   Widget _buildHoldingRow(BuildContext context) {
     final handle = _handle;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SegmentedButton<Holding>(
-          showSelectedIcon: false,
-          segments: [
-            for (final holding in Holding.values)
-              ButtonSegment(
-                value: holding,
-                enabled: holding != Holding.balanced || _handles.isNotEmpty,
-                label: Text(holding.label, key: _key('holding-${holding.value}'), maxLines: 1),
-              ),
-          ],
-          selected: {_holding},
-          onSelectionChanged: (selected) => _setHolding(selected.first),
-        ),
-        if (_handles.isNotEmpty)
-          Align(
-            alignment: Alignment.center,
-            child: TextButton.icon(
-              key: _key('handle'),
-              onPressed: _pickHandle,
-              icon: const Icon(Icons.swap_horiz, size: 18),
-              label: Text('Handle: ${handle?.name ?? 'none'}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ),
-      ],
+    final label = '${_holding.label} · ${handle?.name ?? 'no handle'}';
+    return Center(
+      child: ActionChip(
+        key: _key('setup'),
+        avatar: const Icon(Icons.tune, size: 18),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onPressed: () => _editSetup(context),
+      ),
     );
   }
 
-  /// "on Garmin", saying when the number is one hand.
-  String _garminLabel(double load) {
-    if (_holding == Holding.pair) {
-      return widget.planned.exercise.garminCount == 1
-          ? 'each hand · on Garmin'
-          : 'on Garmin (${formatWeight(load)} each hand)';
-    }
-    if (load == 0 && _holding == Holding.stack && _handleId == null) return 'bodyweight only';
-    return 'on Garmin';
-  }
+  /// A sheet to change how it's held and the handle; each tap applies.
+  Future<void> _editSetup(BuildContext context) => showModalBottomSheet<void>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setSheetState) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              children: [
+                Text('Held', style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 8),
+                SegmentedButton<Holding>(
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final holding in Holding.values)
+                      ButtonSegment(
+                        value: holding,
+                        enabled: holding != Holding.balanced || _handles.isNotEmpty,
+                        label: Text(holding.label, key: _key('holding-${holding.value}'), maxLines: 1),
+                      ),
+                  ],
+                  selected: {_holding},
+                  onSelectionChanged: (selected) {
+                    _setHolding(selected.first);
+                    setSheetState(() {});
+                  },
+                ),
+                if (_handles.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('Handle', style: Theme.of(context).textTheme.titleSmall),
+                  for (final handle in [..._handles, null])
+                    ListTile(
+                      key: Key('handle-option-${handle?.id ?? 'none'}'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(handle?.id == _handleId
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked),
+                      title: Text(handle?.name ?? 'No handle'),
+                      subtitle: Text(handle == null
+                          ? 'Fixed dumbbells, a plate held, bodyweight'
+                          : '${formatWeight(handle.weight)} lb'),
+                      onTap: () {
+                        if (handle?.id != _handleId) _rebuild(_holding, handle?.id);
+                        setSheetState(() {});
+                      },
+                    ),
+                ],
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: _key('setup-done'),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  String _garminLabel(double load) => garminLabel(widget.planned, _build, load);
 
   Widget _buildStepper(BuildContext context) {
     final theme = Theme.of(context);
@@ -316,25 +318,7 @@ class _LoadEditorState extends State<LoadEditor> {
     );
   }
 
-  /// Without a handle, which pieces are fixed dumbbells: a weight that's
-  /// both counts as dumbbells first, as the tray does.
-  List<bool> _dumbbellFlags(List<double> pieces) {
-    if (_handleId != null) return [for (final _ in pieces) false];
-    final pool = piecePool(_items, _holding, null);
-    int units(double w) => (w * 100).round();
-    final seen = <int, int>{};
-    return [
-      for (final w in pieces)
-        () {
-          final n = seen[units(w)] ?? 0;
-          seen[units(w)] = n + 1;
-          final dumbbells = pool
-              .where((p) => p.kind == ItemKind.dumbbell && units(p.weight) == units(w))
-              .fold<int>(0, (a, p) => a + p.uses);
-          return n < dumbbells;
-        }(),
-    ];
-  }
+  List<bool> _dumbbellFlags(List<double> pieces) => dumbbellFlags(_items, _holding, _handleId, pieces);
 
   Widget _buildPieces(BuildContext context, List<double> pieces) {
     final theme = Theme.of(context);
@@ -424,15 +408,92 @@ class _LoadEditorState extends State<LoadEditor> {
             ),
           ],
         );
-    final dumbbells = [for (final p in pool) if (p.kind == ItemKind.dumbbell) p];
-    final plates = [for (final p in pool) if (p.kind == ItemKind.plate) p];
+    var dumbbells = [for (final p in pool) if (p.kind == ItemKind.dumbbell) p];
+    var plates = [for (final p in pool) if (p.kind == ItemKind.plate) p];
+    // Both kinds can go in, but the build holds one: show that one, and a
+    // link for the other.
+    String? more;
+    if (!_allKinds && dumbbells.isNotEmpty && plates.isNotEmpty && pieces.isNotEmpty) {
+      final flags = _dumbbellFlags(pieces);
+      if (flags.every((d) => d)) {
+        plates = const [];
+        more = '+ plates';
+      } else if (flags.every((d) => !d)) {
+        dumbbells = const [];
+        more = '+ dumbbells';
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (dumbbells.isNotEmpty) section('$title · dumbbells', dumbbells),
         if (dumbbells.isNotEmpty && plates.isNotEmpty) const SizedBox(height: 10),
-        if (plates.isNotEmpty) section(dumbbells.isEmpty ? title : '$title · plates', plates),
+        if (plates.isNotEmpty) section(dumbbells.isEmpty && more == null ? title : '$title · plates', plates),
+        if (more != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: _key('more-kinds'),
+              onPressed: () => setState(() => _allKinds = true),
+              child: Text(more),
+            ),
+          ),
       ],
+    );
+  }
+}
+
+/// Without a handle, which pieces are fixed dumbbells: a weight that's
+/// both a plate and a dumbbell counts as dumbbells first, as the tray does.
+List<bool> dumbbellFlags(List<Equipment> items, Holding holding, int? handleId, List<double> pieces) {
+  if (handleOf(items, handleId) != null) return [for (final _ in pieces) false];
+  final pool = piecePool(items, holding, null);
+  int units(double w) => (w * 100).round();
+  final seen = <int, int>{};
+  return [
+    for (final w in pieces)
+      () {
+        final n = seen[units(w)] ?? 0;
+        seen[units(w)] = n + 1;
+        final dumbbells = pool
+            .where((p) => p.kind == ItemKind.dumbbell && units(p.weight) == units(w))
+            .fold<int>(0, (a, p) => a + p.uses);
+        return n < dumbbells;
+      }(),
+  ];
+}
+
+/// "on Garmin", saying when the number is one hand.
+String garminLabel(PlannedExercise planned, SetBuild build, double load) {
+  if (build.holding == Holding.pair) {
+    return planned.exercise.garminCount == 1
+        ? 'each hand · on Garmin'
+        : 'on Garmin (${formatWeight(load)} each hand)';
+  }
+  if (load == 0 && build.holding == Holding.stack && build.handleId == null) return 'bodyweight only';
+  return 'on Garmin';
+}
+
+/// A build drawn as it's held, read-only (the next exercise's weight, a set
+/// on screen). Nothing when it's a typed weight.
+class BuildPreview extends StatelessWidget {
+  const BuildPreview({super.key, required this.keyPrefix, required this.items, required this.setBuild});
+
+  final String keyPrefix;
+  final List<Equipment> items;
+  final SetBuild setBuild;
+
+  @override
+  Widget build(BuildContext context) {
+    final pieces = setBuild.pieces;
+    if (pieces == null) return const SizedBox.shrink();
+    final norm = normalizeBuild(items, setBuild.holding, setBuild.handleId);
+    return _BuildView(
+      keyPrefix: keyPrefix,
+      holding: norm.holding,
+      hasHandle: norm.handleId != null,
+      pieces: pieces,
+      isDumbbell: dumbbellFlags(items, norm.holding, norm.handleId, pieces),
     );
   }
 }
@@ -449,7 +510,7 @@ class _BuildView extends StatelessWidget {
     required this.hasHandle,
     required this.pieces,
     required this.isDumbbell,
-    required this.onRemove,
+    this.onRemove,
   });
 
   final String keyPrefix;
@@ -461,7 +522,8 @@ class _BuildView extends StatelessWidget {
 
   /// Without a handle: whether each piece is a fixed dumbbell (else a plate).
   final List<bool> isDumbbell;
-  final void Function(int index) onRemove;
+  /// Null = read-only.
+  final void Function(int index)? onRemove;
 
   double get _heaviest => pieces.isEmpty ? 1.0 : pieces.reduce(math.max);
 
@@ -471,11 +533,11 @@ class _BuildView extends StatelessWidget {
     final w = pieces[i];
     final even = i.isEven;
     return Semantics(
-      button: true,
-      label: 'Remove ${formatWeight(w)}',
+      button: onRemove != null,
+      label: onRemove == null ? formatWeight(w) : 'Remove ${formatWeight(w)}',
       child: GestureDetector(
         key: Key('$keyPrefix-$key'),
-        onTap: () => onRemove(i),
+        onTap: onRemove == null ? null : () => onRemove!(i),
         child: Container(
           width: width,
           height: maxHeight * (0.4 + 0.6 * math.sqrt(w / _heaviest)),
@@ -579,12 +641,12 @@ class _BuildView extends StatelessWidget {
       );
     }
     return Semantics(
-      button: true,
-      label: 'Remove ${formatWeight(w)}',
+      button: onRemove != null,
+      label: onRemove == null ? formatWeight(w) : 'Remove ${formatWeight(w)}',
       child: InkWell(
         key: Key('$keyPrefix-piece-$i'),
         borderRadius: BorderRadius.circular(8),
-        onTap: () => onRemove(i),
+        onTap: onRemove == null ? null : () => onRemove!(i),
         child: Padding(padding: const EdgeInsets.all(4), child: shape),
       ),
     );
