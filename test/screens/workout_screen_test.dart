@@ -30,17 +30,23 @@ void main() {
   Map<String, Object?> lastPut() =>
       jsonDecode(requests.lastWhere((r) => r.method == 'PUT').body) as Map<String, Object?>;
 
-  Map<String, Object?> put(String exercise, int setNumber, double load, String status,
-          {int? handle, required String holding, List<double>? pieces}) =>
-      {
-        'exerciseName': exercise,
-        'setNumber': setNumber,
-        'load': load,
-        'status': status,
-        'equipmentId': handle,
-        'holding': holding,
-        'pieces': pieces,
-      };
+  Map<String, Object?> put(
+    String exercise,
+    int setNumber,
+    double load,
+    String status, {
+    int? handle,
+    required String holding,
+    List<double>? pieces,
+  }) => {
+    'exerciseName': exercise,
+    'setNumber': setNumber,
+    'load': load,
+    'status': status,
+    'equipmentId': handle,
+    'holding': holding,
+    'pieces': pieces,
+  };
 
   /// The number to type on the Garmin: in Load it's editor, or big on a set.
   String garmin(WidgetTester tester) {
@@ -52,8 +58,13 @@ void main() {
 
   /// Load it is a lazy list: scroll it until [finder] is built.
   Future<void> scrollTo(WidgetTester tester, Finder finder) async {
-    await tester.scrollUntilVisible(finder, 100,
-        scrollable: find.descendant(of: find.byKey(const Key('load-list')), matching: find.byType(Scrollable)).first);
+    await tester.scrollUntilVisible(
+      finder,
+      100,
+      scrollable: find
+          .descendant(of: find.byKey(const Key('load-list')), matching: find.byType(Scrollable))
+          .first,
+    );
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
@@ -100,26 +111,30 @@ void main() {
         return http.Response('', 204);
       }),
     );
-    await tester.pumpWidget(MaterialApp(
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: FilledButton(
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => WorkoutScreen(
-                  service: service,
-                  workoutId: 1,
-                  keepScreenOn: false,
-                  activeWorkout: activeWorkout,
-                  resume: resume,
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => WorkoutScreen(
+                      service: service,
+                      workoutId: 1,
+                      keepScreenOn: false,
+                      activeWorkout: activeWorkout,
+                      resume: resume,
+                    ),
+                  ),
                 ),
-              )),
-              child: const Text('open'),
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
       ),
-    ));
+    );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
   }
@@ -130,7 +145,14 @@ void main() {
     expect(find.text('1 / 3  Squat'), findsOneWidget);
     expect(find.text('2 sets · 8-12 reps'), findsOneWidget);
     expect(find.text('Slow down'), findsOneWidget);
-    expect(find.text('Last (${formatDate('2026-11-28 12:00:00')}): 78 = (Bar + 25 each end)'), findsOneWidget);
+    // Today vs last time, set by set: set 2 wasn't done last time.
+    final when = describeWhen('2026-11-28 12:00:00');
+    String cell(String key) =>
+        tester.widget<Text>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(Text))).data!;
+    expect(cell('set-dot-1'), 'now');
+    expect(cell('last-1'), '78 =');
+    expect(cell('last-2'), '–');
+    expect(find.text('${when.day} · ${when.ago}: Bar + 25 each end'), findsOneWidget);
     expect(garmin(tester), '78');
     expect(find.text('Bar + 25 each end'), findsOneWidget);
     expect(find.text('Balanced · Bar'), findsOneWidget);
@@ -178,8 +200,13 @@ void main() {
     await tap(tester, 'status-up');
     await tap(tester, 'status-up');
 
-    expect(find.descendant(of: find.byKey(const Key('finished-card')), matching: find.text('78 × 2 ↑ (Bar + 25 each end)')),
-        findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('finished-card')),
+        matching: find.text('78 × 2 ↑ (Bar + 25 each end)'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Next time: heavier'), findsOneWidget);
     expect(find.text('Curl'), findsWidgets);
     expect(garmin(tester), '24');
@@ -248,7 +275,9 @@ void main() {
     expect((logged['equipmentId'], logged['holding']), (null, 'pair'));
   });
 
-  testWidgets('without a handle, only the kind of piece in the build; "+ plates" shows the rest', (tester) async {
+  testWidgets('without a handle, only the kind of piece in the build; "+ plates" shows the rest', (
+    tester,
+  ) async {
     await pumpWorkout(tester);
     await overview(tester, 'overview-2');
 
@@ -259,7 +288,10 @@ void main() {
     await tap(tester, 'panel-tray-10-1');
     await tap(tester, 'panel-tray-12-1');
     expect(find.text('12 + 10'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('panel-piece-0')), matching: find.text('12')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('panel-piece-0')), matching: find.text('12')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('panel-tray-25-1')), findsNothing);
     await tap(tester, 'panel-more-kinds');
     expect(find.byKey(const Key('panel-tray-25-1')), findsOneWidget);
@@ -268,7 +300,9 @@ void main() {
     expect(find.text('12 + 12'), findsOneWidget);
   });
 
-  testWidgets('the overview jumps around; Finish shows the summary, Done forgets the workout', (tester) async {
+  testWidgets('the overview jumps around; Finish shows the summary, Done forgets the workout', (
+    tester,
+  ) async {
     final active = ActiveWorkoutStore();
     await pumpWorkout(tester, activeWorkout: active);
     expect(await active.load(), 1);
@@ -323,17 +357,20 @@ void main() {
   });
 
   testWidgets('a resumed session goes straight to the next set, at the last weight', (tester) async {
-    await pumpWorkout(tester, resumedSets: [
-      {
-        'exerciseName': 'Squat',
-        'setNumber': 1,
-        'load': 88,
-        'status': 'up',
-        'equipmentId': 1,
-        'holding': 'balanced',
-        'pieces': [25, 5],
-      },
-    ]);
+    await pumpWorkout(
+      tester,
+      resumedSets: [
+        {
+          'exerciseName': 'Squat',
+          'setNumber': 1,
+          'load': 88,
+          'status': 'up',
+          'equipmentId': 1,
+          'holding': 'balanced',
+          'pieces': [25, 5],
+        },
+      ],
+    );
 
     expect(find.text('Set 2 of 2'), findsOneWidget);
     expect(garmin(tester), '88');
@@ -344,7 +381,10 @@ void main() {
     await tester.tap(find.byKey(const Key('overview')));
     await tester.pumpAndSettle();
     expect(
-      find.descendant(of: find.byKey(const Key('overview-0')), matching: find.text('88 · Bar + 25 + 5 each end')),
+      find.descendant(
+        of: find.byKey(const Key('overview-0')),
+        matching: find.text('88 · Bar + 25 + 5 each end'),
+      ),
       findsOneWidget,
     );
   });
@@ -355,9 +395,12 @@ void main() {
   });
 
   testWidgets('a set logged before builds were recorded comes back as a typed weight', (tester) async {
-    await pumpWorkout(tester, resumedSets: [
-      {'exerciseName': 'Squat', 'setNumber': 1, 'load': 80, 'status': 'keep', 'equipmentId': 1},
-    ]);
+    await pumpWorkout(
+      tester,
+      resumedSets: [
+        {'exerciseName': 'Squat', 'setNumber': 1, 'load': 80, 'status': 'keep', 'equipmentId': 1},
+      ],
+    );
 
     expect(garmin(tester), '80');
     expect(find.byKey(const Key('build')), findsNothing);
@@ -373,7 +416,10 @@ void main() {
     await tap(tester, 'logged-1');
     await tap(tester, 'sheet-status-down');
     expect(lastPut(), put('Squat', 1, 78, 'down', handle: 1, holding: 'balanced', pieces: [25]));
-    expect(find.descendant(of: find.byKey(const Key('logged-1')), matching: find.text('78 ↓')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('logged-1')), matching: find.text('78 ↓')),
+      findsOneWidget,
+    );
     // Fixed by hand: the Undo bar for it is gone.
     expect(find.byKey(const Key('just-logged')), findsNothing);
 
