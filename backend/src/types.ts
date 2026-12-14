@@ -1,6 +1,6 @@
-import type { Equipment, SetStatus } from "./loads";
+import type { Holding, Item, SetStatus } from "./loads";
 
-export type { Equipment, EquipmentKind, PlatePair, SetStatus } from "./loads";
+export type { Build, Holding, Item, ItemKind, SetStatus } from "./loads";
 
 export interface WorkoutExercise {
   id: number;
@@ -10,8 +10,11 @@ export interface WorkoutExercise {
   targetReps: string;
   notes: string;
   rest: string;
+  /** How the weight is held, unless a set says otherwise. */
+  holding: Holding;
+  /** The handle it's lifted on (an equipment item of kind "handle"); null = none. */
   equipmentId: number | null;
-  /** How many implements count on the Garmin (dumbbells: 1 or 2). */
+  /** The Garmin number is the load (one hand for a pair) times this. */
   garminCount: number;
   startWeight: number | null;
 }
@@ -30,8 +33,12 @@ export interface LoggedSet {
   setNumber: number;
   load: number;
   status: SetStatus;
-  /** The equipment it was lifted with; null = the exercise's own (or entered by hand). */
+  /** The handle it was lifted on; null = none. */
   equipmentId: number | null;
+  /** Null = logged before builds were recorded. */
+  holding: Holding | null;
+  /** The build's pieces (see Build); null = typed by hand, or logged before builds. */
+  pieces: number[] | null;
 }
 
 export interface PastSession {
@@ -41,36 +48,27 @@ export interface PastSession {
   sets: LoggedSet[];
 }
 
+/** What to lift this time, and how to build it. */
 export interface Suggestion {
   load: number;
   /** The number to type on the Garmin. */
   garmin: number;
-  /** Barbell only: how to load it. */
-  build: { bar: number; perSide: number[] } | null;
+  holding: Holding;
+  /** The handle to use; null = none. */
+  handleId: number | null;
+  /** The fewest pieces that build `load` (see Build); null = it can't be built exactly. */
+  pieces: number[] | null;
 }
 
 export interface PlannedExercise extends WorkoutExercise {
-  /**
-   * The equipment to start on: what the last session's last set was lifted
-   * with, else the exercise's own (`equipmentId`).
-   */
-  equipment: Equipment | null;
-  /** Every load the equipment can be set to, ascending. */
-  loads: number[];
-  /** What to lift this time; null when there's nothing to go on yet. */
-  suggestion: Suggestion | null;
+  suggestion: Suggestion;
   /** The last time this exercise was logged, if ever. */
   last: PastSession | null;
-}
-
-export interface EquipmentWithLoads extends Equipment {
-  /** Every load it can be set to, ascending. */
-  loads: number[];
 }
 
 export interface WorkoutPlan {
   workout: Omit<Workout, "exercises">;
   exercises: PlannedExercise[];
-  /** All the user's equipment, to switch to mid-set. */
-  equipment: EquipmentWithLoads[];
+  /** Everything the user owns, to build any set from. */
+  equipment: Item[];
 }

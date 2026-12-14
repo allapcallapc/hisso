@@ -29,13 +29,13 @@ describe('HissoClient', () => {
 
   it('saveEquipment POSTs without id and PUTs with one', async () => {
     const { client, calls } = clientWith(() => jsonResponse({ id: 1 }));
-    await client.saveEquipment({ name: 'Bar', kind: 'barbell', barWeight: 45, plates: [] });
-    await client.saveEquipment({ name: 'Bar', kind: 'bodyweight' }, 7);
+    await client.saveEquipment({ kind: 'handle', name: 'Bar', weight: 45 });
+    await client.saveEquipment({ kind: 'dumbbell', weight: 30, count: 2 }, 7);
     expect(calls.map((c) => `${c.init?.method} ${new URL(c.url).pathname}`)).toEqual([
       'POST /equipment',
       'PUT /equipment/7',
     ]);
-    expect(JSON.parse(calls[0].init?.body as string)).toMatchObject({ name: 'Bar', barWeight: 45 });
+    expect(JSON.parse(calls[0].init?.body as string)).toMatchObject({ name: 'Bar', weight: 45 });
   });
 
   it('saveWorkout POSTs without id and PUTs with one', async () => {

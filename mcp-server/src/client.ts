@@ -5,20 +5,19 @@
 /// ../lib/services/hisso_service.dart). This package never touches
 /// D1/Cloudflare directly.
 
-export type EquipmentKind = 'barbell' | 'weights' | 'bodyweight';
+export type EquipmentKind = 'handle' | 'plate' | 'dumbbell';
+export type Holding = 'balanced' | 'stack' | 'pair';
 export type SetStatus = 'up' | 'keep' | 'down';
 
-export interface PlatePair {
-  weight: number;
-  pairs: number;
-}
-
+/** One kind of physical piece the user owns. */
 export interface EquipmentInput {
-  name: string;
   kind: EquipmentKind;
-  barWeight?: number | null;
-  plates?: PlatePair[];
-  weights?: number[];
+  /** Handles only. */
+  name?: string;
+  weight: number;
+  count?: number;
+  /** Plates only: the handle ids it goes on; [] = every handle, and loose. */
+  fits?: number[];
 }
 
 export interface Equipment extends Required<EquipmentInput> {
@@ -31,6 +30,7 @@ export interface ExerciseInput {
   targetReps?: string;
   notes?: string;
   rest?: string;
+  holding?: Holding;
   equipmentId?: number | null;
   garminCount?: 1 | 2;
   startWeight?: number | null;
@@ -58,8 +58,18 @@ export interface PastSession {
   sessionId: number;
   workoutName: string;
   date: string;
-  /** equipmentId: what the set was lifted with; null = the exercise's own, or entered by hand. */
-  sets: Array<{ setNumber: number; load: number; status: SetStatus; equipmentId: number | null }>;
+  /**
+   * equipmentId: the handle; holding/pieces: how it was built (null =
+   * logged before builds were recorded; pieces null = typed by hand).
+   */
+  sets: Array<{
+    setNumber: number;
+    load: number;
+    status: SetStatus;
+    equipmentId: number | null;
+    holding: Holding | null;
+    pieces: number[] | null;
+  }>;
 }
 
 export interface WorkoutPlan {

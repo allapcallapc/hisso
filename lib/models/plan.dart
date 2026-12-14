@@ -18,27 +18,69 @@ enum SetStatus {
       .firstWhere((s) => s.value == value, orElse: () => SetStatus.keep);
 }
 
+/// How a set is (or was) built. [pieces]: one end for balanced and for a
+/// pair on handles, one hand for a pair without handles, everything for a
+/// stack; null = a weight typed by hand.
+class SetBuild {
+  const SetBuild({required this.holding, this.handleId, this.pieces});
+
+  final Holding holding;
+
+  /// The handle; null = none.
+  final int? handleId;
+  final List<double>? pieces;
+
+  /// The same holding and handle, built from [pieces] instead.
+  SetBuild withPieces(List<double>? pieces) =>
+      SetBuild(holding: holding, handleId: handleId, pieces: pieces);
+}
+
+/// What a set editor holds: the weight (null while what's typed isn't
+/// valid) and how it's built.
+class SetValue {
+  const SetValue({required this.load, required this.build});
+
+  final double? load;
+  final SetBuild build;
+}
+
+List<double>? _pieces(Object? json) =>
+    (json as List?)?.map((p) => (p as num).toDouble()).toList();
+
 class LoggedSet {
   const LoggedSet({
     required this.setNumber,
     required this.load,
     required this.status,
     this.equipmentId,
+    this.holding,
+    this.pieces,
   });
 
   final int setNumber;
   final double load;
   final SetStatus status;
 
-  /// The equipment it was lifted with; null = entered by hand (or logged
-  /// before sets recorded their equipment).
+  /// The handle it was lifted on; null = none.
   final int? equipmentId;
+
+  /// Null = logged before builds were recorded.
+  final Holding? holding;
+
+  /// See [SetBuild]; null = typed by hand, or logged before builds.
+  final List<double>? pieces;
+
+  /// How it was built; null when that wasn't recorded.
+  SetBuild? get build =>
+      holding == null ? null : SetBuild(holding: holding!, handleId: equipmentId, pieces: pieces);
 
   factory LoggedSet.fromJson(Map<String, dynamic> json) => LoggedSet(
         setNumber: (json['setNumber'] as num).toInt(),
         load: (json['load'] as num).toDouble(),
         status: SetStatus.fromValue(json['status'] as String),
         equipmentId: (json['equipmentId'] as num?)?.toInt(),
+        holding: Holding.tryFromValue(json['holding'] as String?),
+        pieces: _pieces(json['pieces']),
       );
 }
 
@@ -71,112 +113,48 @@ class PastSession {
       );
 }
 
-/// Barbell only: how to load the bar.
-class BarbellBuild {
-  const BarbellBuild({required this.bar, required this.perSide});
-
-  final double bar;
-
-  /// Plates on each side, heaviest first.
-  final List<double> perSide;
-
-  factory BarbellBuild.fromJson(Map<String, dynamic> json) => BarbellBuild(
-        bar: (json['bar'] as num).toDouble(),
-        perSide: ((json['perSide'] as List?) ?? const [])
-            .map((p) => (p as num).toDouble())
-            .toList(),
-      );
-}
-
-/// What to lift this time.
+/// What to lift this time, and how to build it.
 class Suggestion {
-  const Suggestion({required this.load, required this.garmin, this.build});
+  const Suggestion({required this.load, required this.garmin, required this.build});
 
   final double load;
 
   /// The number to type on the Garmin.
   final double garmin;
-  final BarbellBuild? build;
+
+  /// Its pieces are null when the load can't be built exactly.
+  final SetBuild build;
 
   factory Suggestion.fromJson(Map<String, dynamic> json) => Suggestion(
         load: (json['load'] as num).toDouble(),
         garmin: (json['garmin'] as num).toDouble(),
-        build: json['build'] == null
-            ? null
-            : BarbellBuild.fromJson(json['build'] as Map<String, dynamic>),
+        build: SetBuild(
+          holding: Holding.fromValue((json['holding'] as String?) ?? 'stack'),
+          handleId: (json['handleId'] as num?)?.toInt(),
+          pieces: _pieces(json['pieces']),
+        ),
       );
 }
 
 /// A workout step plus what the backend worked out for it.
 class PlannedExercise {
-  const PlannedExercise({
-    required this.exercise,
-    this.equipment,
-    this.loads = const [],
-    this.suggestion,
-    this.last,
-  });
+  const PlannedExercise({required this.exercise, this.suggestion, this.last});
 
   final WorkoutExercise exercise;
-
-  /// The equipment to start on: what it was last lifted with, else the
-  /// exercise's own. Null = no equipment (weight entered by hand).
-  final Equipment? equipment;
-
-  /// Every load the equipment can be set to, ascending.
-  final List<double> loads;
   final Suggestion? suggestion;
   final PastSession? last;
 
-  bool get isBodyweight => equipment?.kind == EquipmentKind.bodyweight;
-
-  /// The number to type on the Garmin for [load]: one implement's weight
-  /// times how many count (dumbbells, or a weight entered by hand).
-  double garminFor(double load) =>
-      equipment == null || equipment!.kind == EquipmentKind.weights
-          ? load * exercise.garminCount
-          : load;
-
-  /// The same exercise lifted with other equipment (null = entered by hand).
-  PlannedExercise withEquipment(EquipmentLoads? option) => PlannedExercise(
-        exercise: exercise,
-        equipment: option?.equipment,
-        loads: option?.loads ?? const [],
-        suggestion: suggestion,
-        last: last,
-      );
+  /// The number to type on the Garmin for [load] (one hand for a pair).
+  double garminFor(double load) => ((load * exercise.garminCount) * 100).round() / 100;
 
   factory PlannedExercise.fromJson(Map<String, dynamic> json) => PlannedExercise(
         exercise: WorkoutExercise.fromJson(json),
-        equipment: json['equipment'] == null
-            ? null
-            : Equipment.fromJson(json['equipment'] as Map<String, dynamic>),
-        loads: ((json['loads'] as List?) ?? const [])
-            .map((l) => (l as num).toDouble())
-            .toList(),
         suggestion: json['suggestion'] == null
             ? null
             : Suggestion.fromJson(json['suggestion'] as Map<String, dynamic>),
         last: json['last'] == null
             ? null
             : PastSession.fromJson(json['last'] as Map<String, dynamic>),
-      );
-}
-
-/// A piece of equipment and every load it can be set to.
-class EquipmentLoads {
-  const EquipmentLoads({required this.equipment, required this.loads});
-
-  final Equipment equipment;
-
-  /// Ascending; empty for bodyweight.
-  final List<double> loads;
-
-  factory EquipmentLoads.fromJson(Map<String, dynamic> json) => EquipmentLoads(
-        equipment: Equipment.fromJson(json),
-        loads: ((json['loads'] as List?) ?? const [])
-            .map((l) => (l as num).toDouble())
-            .toList(),
       );
 }
 
@@ -187,8 +165,8 @@ class WorkoutPlan {
   final Workout workout;
   final List<PlannedExercise> exercises;
 
-  /// All the user's equipment, to switch to mid-set.
-  final List<EquipmentLoads> equipment;
+  /// Everything the user owns, to build any set from.
+  final List<Equipment> equipment;
 
   factory WorkoutPlan.fromJson(Map<String, dynamic> json) => WorkoutPlan(
         workout: Workout.fromJson(json['workout'] as Map<String, dynamic>),
@@ -196,7 +174,7 @@ class WorkoutPlan {
             .map((e) => PlannedExercise.fromJson(e as Map<String, dynamic>))
             .toList(),
         equipment: ((json['equipment'] as List?) ?? const [])
-            .map((e) => EquipmentLoads.fromJson(e as Map<String, dynamic>))
+            .map((e) => Equipment.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }

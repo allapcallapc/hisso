@@ -1,146 +1,155 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  barbellLoads,
-  buildBarbell,
+  buildFor,
+  buildOptions,
   garminWeight,
-  loadsFor,
+  kindsOf,
+  loadOf,
   nextLoad,
+  normalize,
+  pool,
   sessionStatus,
   snap,
-  type Equipment,
 } from "../src/loads";
+import { BAR, DB_HANDLE, items } from "./fixtures";
 
-const plates = [
-  { weight: 25, pairs: 1 },
-  { weight: 10, pairs: 2 },
-  { weight: 5, pairs: 1 },
-  { weight: 2.5, pairs: 1 },
-];
+const loads = (...args: Parameters<typeof buildOptions>) => buildOptions(...args).map((o) => o.load);
 
-const barbell: Equipment = {
-  id: 1,
-  name: "Bar",
-  kind: "barbell",
-  barWeight: 28,
-  plates,
-  weights: [],
-};
+describe("balanced (a barbell)", () => {
+  const options = buildOptions(items, "balanced", BAR);
 
-const dumbbells: Equipment = {
-  id: 2,
-  name: "Dumbbells",
-  kind: "weights",
-  barWeight: null,
-  plates: [],
-  weights: [12, 2, 30, 5, 3, 8, 10, 5],
-};
-
-describe("barbell", () => {
-  test("lists every total from the plate pairs, bar included", () => {
-    const loads = barbellLoads(28, plates);
-    expect(loads[0]).toBe(28);
-    expect(loads).toContain(33); // 2.5 per side
-    expect(loads.at(-1)).toBe(28 + 2 * 52.5);
-    expect(new Set(loads).size).toBe(loads.length);
+  test("starts at the empty bar and steps by the smallest plate pair", () => {
+    expect(options[0]).toEqual({ load: 17, pieces: [] });
+    expect(loads(items, "balanced", BAR).slice(0, 4)).toEqual([17, 22.5, 28, 33.5]);
   });
 
-  test("builds a total with the fewest plates, heaviest first", () => {
-    expect(buildBarbell(78, 28, plates)).toEqual({ bar: 28, perSide: [25] });
-    expect(buildBarbell(83, 28, plates)).toEqual({ bar: 28, perSide: [25, 2.5] });
-    expect(buildBarbell(28, 28, plates)).toEqual({ bar: 28, perSide: [] });
+  test("builds a load with the fewest plates, heaviest first", () => {
+    expect(buildFor(options, 72)).toEqual([22, 5.5]);
+    expect(buildFor(options, 66.5)).toEqual([22, 2.75]);
+    expect(buildFor(options, 73)).toBeNull();
   });
 
-  test("returns null for a total it can't build", () => {
-    expect(buildBarbell(29, 28, plates)).toBeNull();
-    expect(buildBarbell(20, 28, plates)).toBeNull();
-    expect(buildBarbell(500, 28, plates)).toBeNull();
+  test("only takes plates that fit the handle, two of each per use", () => {
+    expect(pool(items, "balanced", BAR).map((p) => [p.weight, p.uses])).toEqual([
+      [44, 1],
+      [22, 1],
+      [11, 1],
+      [5.5, 2],
+      [2.75, 1],
+    ]);
+    // Every plate on: 17 + 2 * (44 + 22 + 11 + 5.5 + 5.5 + 2.75).
+    expect(options.at(-1)?.load).toBe(198.5);
+  });
+
+  test("without a handle it's a stack", () => {
+    expect(normalize(items, "balanced", null)).toEqual({ holding: "stack", handleId: null });
+    expect(normalize(items, "balanced", 99)).toEqual({ holding: "stack", handleId: null });
   });
 });
 
-describe("kilogram plates in pounds", () => {
-  const kgPlates = [
-    { weight: 44, pairs: 1 },
-    { weight: 22, pairs: 1 },
-    { weight: 11, pairs: 1 },
-    { weight: 5.5, pairs: 1 },
-    { weight: 2.75, pairs: 1 },
-  ];
-
-  test("2.75 lb plates add up exactly", () => {
-    const loads = barbellLoads(17, kgPlates);
-    expect(loads.slice(0, 4)).toEqual([17, 22.5, 28, 33.5]);
-    expect(loads.at(-1)).toBe(17 + 2 * 85.25);
+describe("stack", () => {
+  test("10 + 8 in one hand (or both hands on them) is 18", () => {
+    expect(loadOf(items, { holding: "stack", handleId: null, pieces: [10, 8] })).toBe(18);
+    // 18 isn't a dumbbell, but two of them build it.
+    expect(buildFor(buildOptions(items, "stack", null, ["dumbbell"]), 18)).toEqual([10, 8]);
   });
 
-  test("builds 22.5 with one 2.75 per side", () => {
-    expect(buildBarbell(22.5, 17, kgPlates)).toEqual({ bar: 17, perSide: [2.75] });
+  test("with no handle: dumbbells and plates that fit anything, one of each per use", () => {
+    const p = pool(items, "stack", null);
+    expect(p.find((x) => x.weight === 30)).toEqual({ weight: 30, kind: "dumbbell", uses: 2 });
+    expect(p.find((x) => x.weight === 44)).toEqual({ weight: 44, kind: "plate", uses: 2 });
+    // The dumbbells' own plates stay on their handle; a 5 is still a dumbbell.
+    expect(p.find((x) => x.weight === 5)).toEqual({ weight: 5, kind: "dumbbell", uses: 2 });
+    expect(p.find((x) => x.weight === 2.5)).toBeUndefined();
+  });
+
+  test("a suggested stack never mixes dumbbells and plates", () => {
+    const options = buildOptions(items, "stack", null);
+    expect(buildFor(options, 18)).toEqual([10, 8]);
+    expect(buildFor(options, 55)).toEqual([44, 11]);
+    // 11 + 5.5 + 3 would make it, but mixed.
+    expect(buildFor(options, 19.5)).toBeNull();
+  });
+
+  test("empty is bodyweight only", () => {
+    expect(buildOptions(items, "stack", null)[0]).toEqual({ load: 0, pieces: [] });
+  });
+
+  test("steps stay with the kind of piece in use", () => {
+    expect(kindsOf(items, "stack", null, [10, 8])).toEqual(["dumbbell"]);
+    expect(kindsOf(items, "stack", null, [11])).toEqual(["plate"]);
+    expect(nextLoad(loads(items, "stack", null, ["dumbbell"]), 17, "up")).toBe(18);
+    expect(nextLoad(loads(items, "stack", null, ["plate"]), 11, "up")).toBe(13.75);
+  });
+
+  test("on a handle: everything on one end, the handle's own plates included", () => {
+    expect(loadOf(items, { holding: "stack", handleId: DB_HANDLE, pieces: [44, 11] })).toBe(58);
+    const p = pool(items, "stack", DB_HANDLE);
+    expect(p.find((x) => x.weight === 5)?.uses).toBe(4);
+    expect(p.find((x) => x.weight === 44)?.uses).toBe(2);
   });
 });
 
-describe("loadsFor", () => {
-  test("weights are deduplicated and sorted", () => {
-    expect(loadsFor(dumbbells)).toEqual([2, 3, 5, 8, 10, 12, 30]);
+describe("pair", () => {
+  test("two loaded handles: one hand's load, each plate counted 4 times", () => {
+    expect(loadOf(items, { holding: "pair", handleId: DB_HANDLE, pieces: [5.5, 5] })).toBe(24);
+    const p = pool(items, "pair", DB_HANDLE);
+    expect(p.map((x) => [x.weight, x.uses])).toEqual([
+      [5.5, 1],
+      [5, 1],
+      [2.5, 1],
+    ]);
+    expect(loads(items, "pair", DB_HANDLE)).toEqual([3, 8, 13, 14, 18, 19, 24, 29]);
   });
 
-  test("bodyweight and missing equipment have no loads", () => {
-    expect(loadsFor(null)).toEqual([]);
-    expect(loadsFor({ ...barbell, kind: "bodyweight" })).toEqual([]);
+  test("two dumbbells: one per hand, never empty", () => {
+    const options = buildOptions(items, "pair", null, ["dumbbell"]);
+    expect(options[0]).toEqual({ load: 2, pieces: [2] });
+    expect(buildFor(options, 30)).toEqual([30]);
+    // Only one pair of each: no 30 + 30 per hand.
+    expect(options.at(-1)?.load).toBe(70);
   });
 });
 
 describe("progression", () => {
-  const loads = [2, 3, 5, 8, 10, 12, 30];
+  const dumbbells = [2, 3, 5, 8, 10, 12, 30];
 
   test("session status: all up -> up, any down -> down, else keep", () => {
-    expect(sessionStatus(["up", "up", "up"])).toBe("up");
-    expect(sessionStatus(["up", "keep", "up"])).toBe("keep");
+    expect(sessionStatus(["up", "up"])).toBe("up");
     expect(sessionStatus(["up", "down"])).toBe("down");
+    expect(sessionStatus(["up", "keep"])).toBe("keep");
     expect(sessionStatus([])).toBe("keep");
   });
 
   test("going up needs every planned set logged up", () => {
     expect(sessionStatus(["up"], 3)).toBe("keep");
-    expect(sessionStatus(["up", "up"], 3)).toBe("keep");
     expect(sessionStatus(["up", "up", "up"], 3)).toBe("up");
-    // An extra set beyond the plan still counts.
     expect(sessionStatus(["up", "up", "up", "up"], 3)).toBe("up");
-    // A partial session can still go down.
     expect(sessionStatus(["down"], 3)).toBe("down");
   });
 
-  test("next load moves one available step", () => {
-    expect(nextLoad(loads, 10, "up")).toBe(12);
-    expect(nextLoad(loads, 12, "up")).toBe(30);
-    expect(nextLoad(loads, 10, "down")).toBe(8);
-    expect(nextLoad(loads, 10, "keep")).toBe(10);
-  });
-
-  test("stays put at either end of the range", () => {
-    expect(nextLoad(loads, 30, "up")).toBe(30);
-    expect(nextLoad(loads, 2, "down")).toBe(2);
-  });
-
-  test("steps from a load the equipment can't build (entered by hand)", () => {
-    expect(snap(loads, 9)).toBe(8);
-    expect(nextLoad(loads, 18, "keep")).toBe(18);
-    expect(nextLoad(loads, 18, "up")).toBe(30);
-    expect(nextLoad(loads, 18, "down")).toBe(12);
-    expect(nextLoad(loads, 9, "up")).toBe(10);
-  });
-
-  test("no equipment keeps the last load as-is", () => {
+  test("next load moves one available step, and stays put at either end", () => {
+    expect(nextLoad(dumbbells, 10, "up")).toBe(12);
+    expect(nextLoad(dumbbells, 10, "down")).toBe(8);
+    expect(nextLoad(dumbbells, 10, "keep")).toBe(10);
+    expect(nextLoad(dumbbells, 30, "up")).toBe(30);
+    expect(nextLoad(dumbbells, 2, "down")).toBe(2);
     expect(nextLoad([], 42, "up")).toBe(42);
+  });
+
+  test("steps from a load typed by hand", () => {
+    expect(snap(dumbbells, 9)).toBe(8);
+    expect(nextLoad(dumbbells, 18, "keep")).toBe(18);
+    expect(nextLoad(dumbbells, 18, "up")).toBe(30);
+    expect(nextLoad(dumbbells, 18, "down")).toBe(12);
   });
 });
 
 describe("garminWeight", () => {
-  test("dumbbells multiply by how many count on the Garmin", () => {
-    expect(garminWeight(dumbbells, 30, 2)).toBe(60);
-    expect(garminWeight(dumbbells, 30, 1)).toBe(30);
-  });
-
-  test("a barbell load is already the total", () => {
-    expect(garminWeight(barbell, 116, 2)).toBe(116);
+  test("the load times garminCount", () => {
+    expect(garminWeight(30, 2)).toBe(60);
+    expect(garminWeight(72, 1)).toBe(72);
+    expect(garminWeight(2.75, 2)).toBe(5.5);
   });
 });

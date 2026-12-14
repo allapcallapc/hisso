@@ -108,26 +108,37 @@ them in through the MCP server - the app shows them read-only), knows the
 user's equipment, and during a workout shows the number to type on the
 Garmin and how to build it.
 
-- **Equipment** (`equipment`): `barbell` (bar weight + plate *pairs*),
-  `weights` (every weight for ONE implement, e.g. one dumbbell) or
-  `bodyweight`. Suggestions only ever use loads the equipment can build.
-- **Load vs Garmin number**: a set's `load` is the barbell total (bar
-  included) or one implement's weight. The Garmin number is the load, times
-  `garminCount` (1 or 2, per exercise) for `weights` equipment and for a
-  weight entered by hand.
+- **Equipment** (`equipment`) is an inventory of physical pieces, each
+  listed once: `handle` (a bar or dumbbell handle: name, weight, count),
+  `plate` (one plate weight and how many *plates*, not pairs; `fits` = the
+  handle ids it goes on, `[]` = every handle and loose - e.g. a dumbbell's
+  own small plates fit only that handle) and `dumbbell` (one fixed weight,
+  count). Plates are one shared pool: the barbell and the dumbbell handles
+  draw from the same plates.
+- **A set is a build** (`holding` + handle + `pieces`), not just a number:
+  `balanced` = one handle, the same plates on both ends (barbell lifts);
+  `pair` = the same build in each hand (two dumbbells, or two loaded
+  handles: each plate counts x4); `stack` = anything held as one weight
+  (10 + 8 in one hand or both hands together, everything on one end of a
+  handle, a plate on the chest; empty = bodyweight). `pieces` is one end
+  (balanced, and a pair on handles), one hand (a pair of dumbbells) or
+  everything (stack). Each exercise has a default `holding` and handle
+  (`workout_exercises.holding`/`equipment_id`); each set log keeps the
+  build it was lifted with (`set_logs.holding`/`equipment_id`/`pieces`;
+  null pieces = typed by hand, null holding = logged before builds).
+- **Load vs Garmin number**: a set's `load` is the build's total (one hand
+  for a pair). The Garmin number is the load times `garminCount` (1 unless
+  the Garmin wants both dumbbells of a pair added).
 - **Progression** (`backend/src/loads.ts` + `plan.ts`, both pure and unit
   tested): each set is logged with a status `up`/`keep`/`down`. Next time:
   every *planned* set logged `up` -> the next buildable load above the last
   set's load (a session cut short never goes up); any `down` -> the next one
-  below; otherwise the same. The smallest step the equipment allows, always.
-- **Any equipment, any weight, per set**: during a set the app can switch
-  to any of the user's equipment (`GET /workouts/:id/plan` lists them all,
-  with their `loads`) or take a weight entered by hand. Each set log keeps
-  the equipment it was lifted with (`set_logs.equipment_id`; null = by
-  hand), and the next plan starts on the last set's equipment, else the
-  exercise's own. Progression steps from the exact weight lifted: `keep`
-  keeps it even if the equipment can't build it, `up`/`down` go to the
-  nearest buildable load beyond it.
+  below; otherwise the same, built as last time. Buildable = every load the
+  holding/handle can make from what's owned, with the fewest pieces; steps
+  stay with the kind of piece in use (dumbbells don't turn into plates) and
+  a suggested build never mixes fixed dumbbells with plates. The next plan
+  starts held like the last set. `keep` keeps a typed weight even if it
+  can't be built; `up`/`down` go to the nearest buildable load beyond it.
 - **Sessions resume**: opening the same workout again within 4 hours
   (`RESUME_HOURS`, `POST /sessions`) resumes its session with the sets
   logged so far, instead of starting a new one.
@@ -142,9 +153,11 @@ Garmin and how to build it.
   "open" button (`lib/widgets/workout_link_button.dart`).
 - **Rotation**: `GET /plan/next` = the workout after the last one that got
   sets logged, in `position` order.
-- The barbell plate breakdown exists twice on purpose: `backend/src/loads.ts`
-  (suggestions) and `lib/utils/loads.dart` (the set sheet, for loads stepped
-  to on the phone). Keep them in step.
+- The build math exists twice on purpose: `backend/src/loads.ts`
+  (suggestions) and `lib/utils/loads.dart` (the set editor,
+  `lib/widgets/load_editor.dart`, steps and builds sets on the phone). Keep
+  them in step: `backend/test/loads.test.ts` and `test/utils/loads_test.dart`
+  check the same inventory.
 
 ## CI setup still to do on a fresh clone of this repo
 

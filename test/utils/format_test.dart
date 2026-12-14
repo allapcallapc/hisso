@@ -1,13 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisso/models/equipment.dart';
 import 'package:hisso/models/plan.dart';
-import 'package:hisso/models/workout.dart';
 import 'package:hisso/utils/format.dart';
-
-PlannedExercise planned(Equipment? equipment, {int garminCount = 1}) => PlannedExercise(
-      exercise: WorkoutExercise(id: 1, name: 'Curl', sets: 3, garminCount: garminCount),
-      equipment: equipment,
-    );
 
 void main() {
   test('formatWeight drops a pointless .0', () {
@@ -20,26 +14,31 @@ void main() {
   });
 
   group('describeBuild', () {
-    const bar = Equipment(id: 1, name: 'Bar', kind: EquipmentKind.barbell, barWeight: 28);
-    const dumbbells = Equipment(id: 2, name: 'Dumbbells', kind: EquipmentKind.weights);
+    const bar = Equipment(id: 1, kind: ItemKind.handle, name: 'Barbell', weight: 17);
+    const db = Equipment(id: 2, kind: ItemKind.handle, name: 'Adjustable dumbbell', weight: 3);
+    SetBuild b(Holding holding, int? handleId, List<double>? pieces) =>
+        SetBuild(holding: holding, handleId: handleId, pieces: pieces);
 
-    test('barbell lists plates per side', () {
-      expect(
-        describeBuild(planned(bar), 88, build: const BarbellBuild(bar: 28, perSide: [25, 5])),
-        '25 + 5 per side (bar 28)',
-      );
-      expect(describeBuild(planned(bar), 28, build: const BarbellBuild(bar: 28, perSide: [])),
-          'Empty bar (28)');
-      expect(describeBuild(planned(bar), 90), '90 total on Bar');
+    test('balanced: the plates on each end', () {
+      expect(describeBuild(b(Holding.balanced, 1, [22, 5.5]), handle: bar), 'Barbell + 22 + 5.5 each end');
+      expect(describeBuild(b(Holding.balanced, 1, []), handle: bar), 'Empty Barbell');
+      expect(describeBuild(b(Holding.balanced, 1, [22])), 'handle + 22 each end');
     });
 
-    test('dumbbells say how many', () {
-      expect(describeBuild(planned(dumbbells, garminCount: 2), 30), '2 × 30 (Dumbbells)');
-      expect(describeBuild(planned(dumbbells), 30), '30 (Dumbbells)');
+    test('one stack: the pieces, or bodyweight', () {
+      expect(describeBuild(b(Holding.stack, null, [10, 8])), '10 + 8');
+      expect(describeBuild(b(Holding.stack, null, [])), 'Bodyweight');
+      expect(describeBuild(b(Holding.stack, 2, [44, 11]), handle: db), 'Adjustable dumbbell + 44 + 11 on one end');
     });
 
-    test('nothing to say without equipment', () {
-      expect(describeBuild(planned(null), 30), isNull);
+    test('pair: each hand', () {
+      expect(describeBuild(b(Holding.pair, null, [30])), 'Each hand: 30');
+      expect(describeBuild(b(Holding.pair, 2, [5.5, 5]), handle: db),
+          'Each hand: Adjustable dumbbell + 5.5 + 5 each end');
+    });
+
+    test('nothing to say about a typed weight', () {
+      expect(describeBuild(b(Holding.stack, null, null)), isNull);
     });
   });
 
@@ -53,6 +52,16 @@ void main() {
         LoggedSet(setNumber: 3, load: 0, status: SetStatus.keep),
       ]),
       '78 ↑ · 82.5 ↓ · BW =',
+    );
+    const stack = Holding.stack;
+    expect(
+      describeSets(const [
+        LoggedSet(setNumber: 1, load: 18, status: SetStatus.up, holding: stack, pieces: [10, 8]),
+        LoggedSet(setNumber: 2, load: 18, status: SetStatus.up, holding: stack, pieces: [10, 8]),
+        LoggedSet(setNumber: 3, load: 18, status: SetStatus.up, holding: stack, pieces: [10, 8]),
+        LoggedSet(setNumber: 4, load: 19.5, status: SetStatus.keep, holding: stack),
+      ]),
+      '18 × 3 ↑ (10 + 8) · 19.5 =',
     );
   });
 

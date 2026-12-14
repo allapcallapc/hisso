@@ -10,57 +10,44 @@ void main() {
     expect(plan.workout.name, 'Upper A');
     final squat = plan.exercises[0];
     expect(squat.exercise.name, 'Squat');
-    expect(squat.equipment?.kind, EquipmentKind.barbell);
-    expect(squat.equipment?.plates.first, const PlatePair(weight: 25, pairs: 1));
-    expect(squat.suggestion?.build?.perSide, [25]);
-    expect(squat.last?.sets.single.status, SetStatus.keep);
+    expect(squat.exercise.holding, Holding.balanced);
+    final build = squat.suggestion!.build;
+    expect((build.holding, build.handleId), (Holding.balanced, 1));
+    expect(build.pieces, [25.0]);
+    final last = squat.last!.sets.single;
+    expect(last.status, SetStatus.keep);
+    expect(last.build?.pieces, [25.0]);
     expect(squat.last?.topLoad, 78);
     expect(plan.exercises[1].last, isNull);
-    expect(plan.exercises[2].isBodyweight, isTrue);
+    expect(plan.equipment.map((e) => e.kind).toSet(), {ItemKind.handle, ItemKind.plate, ItemKind.dumbbell});
   });
 
-  test('garminFor counts both dumbbells when garminCount is 2', () {
+  test('garminFor is the load (one hand for a pair) times garminCount', () {
     final plan = WorkoutPlan.fromJson(planJson());
     expect(plan.exercises[1].garminFor(30), 60);
     expect(plan.exercises[0].garminFor(78), 78);
   });
 
-  test('switching equipment, or entering the weight by hand', () {
-    final plan = WorkoutPlan.fromJson(planJson());
-    expect(plan.equipment.map((e) => e.equipment.name), ['Bar', 'Dumbbells', 'Steps']);
-    expect(plan.equipment[1].loads, [10, 12, 30]);
-
-    final curl = plan.exercises[1];
-    final onBar = curl.withEquipment(plan.equipment[0]);
-    expect(onBar.equipment?.name, 'Bar');
-    expect(onBar.loads, [28, 38, 78, 88]);
-    expect(onBar.garminFor(78), 78);
-    // By hand: one implement's weight times how many the exercise counts.
-    final byHand = curl.withEquipment(null);
-    expect(byHand.loads, isEmpty);
-    expect(byHand.garminFor(18), 36);
+  test('a set logged before builds were recorded has no build', () {
+    final set = LoggedSet.fromJson({'setNumber': 1, 'load': 61, 'status': 'keep', 'equipmentId': 3});
+    expect(set.holding, isNull);
+    expect(set.build, isNull);
+    final typed = LoggedSet.fromJson({'setNumber': 1, 'load': 19.5, 'status': 'keep', 'holding': 'stack'});
+    expect(typed.build?.pieces, isNull);
   });
 
   test('EquipmentInput only sends the fields its kind uses', () {
-    expect(
-      const EquipmentInput(name: 'Bar', kind: EquipmentKind.barbell, barWeight: 28, plates: [PlatePair(weight: 10, pairs: 2)]).toJson(),
-      {
-        'name': 'Bar',
-        'kind': 'barbell',
-        'barWeight': 28,
-        'plates': [
-          {'weight': 10.0, 'pairs': 2},
-        ],
-      },
-    );
-    expect(const EquipmentInput(name: 'DB', kind: EquipmentKind.weights, weights: [5, 10]).toJson(),
-        {'name': 'DB', 'kind': 'weights', 'weights': [5.0, 10.0]});
-    expect(const EquipmentInput(name: 'Mat', kind: EquipmentKind.bodyweight).toJson(),
-        {'name': 'Mat', 'kind': 'bodyweight'});
+    expect(const EquipmentInput(kind: ItemKind.handle, name: 'Bar', weight: 17).toJson(),
+        {'kind': 'handle', 'name': 'Bar', 'weight': 17.0, 'count': 1});
+    expect(const EquipmentInput(kind: ItemKind.plate, weight: 5, count: 4, fits: [2]).toJson(),
+        {'kind': 'plate', 'weight': 5.0, 'count': 4, 'fits': [2]});
+    expect(const EquipmentInput(kind: ItemKind.dumbbell, weight: 8, count: 2).toJson(),
+        {'kind': 'dumbbell', 'weight': 8.0, 'count': 2});
   });
 
   test('unknown wire values fall back safely', () {
-    expect(EquipmentKind.fromValue('kettle'), EquipmentKind.bodyweight);
+    expect(ItemKind.fromValue('kettle'), ItemKind.plate);
+    expect(Holding.fromValue('juggle'), Holding.stack);
     expect(SetStatus.fromValue('meh'), SetStatus.keep);
   });
 }

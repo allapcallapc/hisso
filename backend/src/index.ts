@@ -10,8 +10,7 @@ import {
   toEquipment,
   type EquipmentRow,
 } from "./db";
-import { loadsFor } from "./loads";
-import { nextWorkoutId, planExercise, startEquipment } from "./plan";
+import { nextWorkoutId, planExercise } from "./plan";
 import type { Bindings } from "./bindings";
 import type { LoggedSet, WorkoutPlan } from "./types";
 import {
@@ -46,7 +45,7 @@ function constraintError(error: unknown): { status: 400 | 409; message: string }
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("UNIQUE")) return { status: 409, message: "That name is already used." };
   if (message.includes("FOREIGN KEY")) {
-    return { status: 400, message: "An equipmentId doesn't match any equipment." };
+    return { status: 400, message: "An equipmentId doesn't match any equipment (use a handle's id)." };
   }
   return null;
 }
@@ -63,10 +62,10 @@ app.post("/equipment", async (c) => {
   const e = parsed.value;
   try {
     const row = await c.env.DB.prepare(
-      `insert into equipment (name, kind, bar_weight, plates, weights) values (?, ?, ?, ?, ?)
+      `insert into equipment (kind, name, weight, count, fits) values (?, ?, ?, ?, ?)
        returning ${EQUIPMENT_COLUMNS}`,
     )
-      .bind(e.name, e.kind, e.barWeight, JSON.stringify(e.plates), JSON.stringify(e.weights))
+      .bind(e.kind, e.name, e.weight, e.count, JSON.stringify(e.fits))
       .first<EquipmentRow>();
     return c.json(toEquipment(row!), 201);
   } catch (error) {
@@ -84,10 +83,10 @@ app.put("/equipment/:id", async (c) => {
   const e = parsed.value;
   try {
     const row = await c.env.DB.prepare(
-      `update equipment set name = ?, kind = ?, bar_weight = ?, plates = ?, weights = ?
+      `update equipment set kind = ?, name = ?, weight = ?, count = ?, fits = ?
        where id = ? returning ${EQUIPMENT_COLUMNS}`,
     )
-      .bind(e.name, e.kind, e.barWeight, JSON.stringify(e.plates), JSON.stringify(e.weights), id)
+      .bind(e.kind, e.name, e.weight, e.count, JSON.stringify(e.fits), id)
       .first<EquipmentRow>();
     if (!row) return c.json({ error: "Not found." }, 404);
     return c.json(toEquipment(row));
@@ -109,8 +108,8 @@ app.delete("/equipment/:id", async (c) => {
 // ----------------------------------------------------------------- workouts
 
 const INSERT_EXERCISE = `insert into workout_exercises
-  (workout_id, position, name, sets, target_reps, notes, rest, equipment_id, garmin_count, start_weight)
-  values ((select id from workouts where name = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  (workout_id, position, name, sets, target_reps, notes, rest, holding, equipment_id, garmin_count, start_weight)
+  values ((select id from workouts where name = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function exerciseInserts(db: D1Database, workoutName: string, exercises: ExerciseInput[]) {
   return exercises.map((e, position) =>
@@ -124,6 +123,7 @@ function exerciseInserts(db: D1Database, workoutName: string, exercises: Exercis
         e.targetReps,
         e.notes,
         e.rest,
+        e.holding,
         e.equipmentId,
         e.garminCount,
         e.startWeight,
@@ -213,11 +213,10 @@ async function buildPlan(
     workout.exercises.map((e) => lastSession(db, e.name, workout.id, excludeSessionId)),
   );
   const { exercises, ...rest } = workout;
-  const byId = (id: number | null) => (id == null ? null : (equipment.find((q) => q.id === id) ?? null));
   return {
     workout: rest,
-    exercises: exercises.map((e, i) => planExercise(e, startEquipment(e, lasts[i], byId), lasts[i])),
-    equipment: equipment.map((q) => ({ ...q, loads: loadsFor(q) })),
+    exercises: exercises.map((e, i) => planExercise(e, equipment, lasts[i])),
+    equipment,
   };
 }
 
@@ -265,6 +264,12 @@ const RESUME_HOURS = 4;
 const SESSION_COLUMNS =
   "id, workout_id as workoutId, workout_name as workoutName, started_at as startedAt" as const;
 
+/** A set row with its pieces parsed back from JSON. */
+const withPieces = <T extends { pieces: string | null }>(row: T) => ({
+  ...row,
+  pieces: row.pieces == null ? null : (JSON.parse(row.pieces) as number[]),
+});
+
 // Starts a session, or resumes a recent one of the same workout (200
 // instead of 201). Either way the answer carries the sets logged so far.
 app.post("/sessions", async (c) => {
@@ -296,12 +301,12 @@ app.post("/sessions", async (c) => {
   const { results: sets } = await db
     .prepare(
       `select exercise_name as exerciseName, set_number as setNumber, load, status,
-              equipment_id as equipmentId
+              equipment_id as equipmentId, holding, pieces
        from set_logs where session_id = ? order by exercise_name, set_number`,
     )
     .bind(session.id)
-    .all();
-  return c.json({ ...session, sets }, status);
+    .all<{ pieces: string | null }>();
+  return c.json({ ...session, sets: sets.map(withPieces) }, status);
 });
 
 // Logging the same set again overwrites it (fix a mis-tap).
@@ -313,16 +318,26 @@ app.put("/sessions/:id/sets", async (c) => {
   const s = parsed.value;
   try {
     const row = await c.env.DB.prepare(
-      `insert into set_logs (session_id, exercise_name, set_number, load, status, equipment_id)
-       values (?, ?, ?, ?, ?, ?)
+      `insert into set_logs (session_id, exercise_name, set_number, load, status, equipment_id, holding, pieces)
+       values (?, ?, ?, ?, ?, ?, ?, ?)
        on conflict (session_id, exercise_name, set_number)
        do update set load = excluded.load, status = excluded.status,
-                     equipment_id = excluded.equipment_id, logged_at = datetime('now')
-       returning set_number as setNumber, load, status, equipment_id as equipmentId`,
+                     equipment_id = excluded.equipment_id, holding = excluded.holding,
+                     pieces = excluded.pieces, logged_at = datetime('now')
+       returning set_number as setNumber, load, status, equipment_id as equipmentId, holding, pieces`,
     )
-      .bind(sessionId, s.exerciseName, s.setNumber, s.load, s.status, s.equipmentId)
-      .first<LoggedSet>();
-    return c.json(row);
+      .bind(
+        sessionId,
+        s.exerciseName,
+        s.setNumber,
+        s.load,
+        s.status,
+        s.equipmentId,
+        s.holding,
+        s.pieces === null ? null : JSON.stringify(s.pieces),
+      )
+      .first<Omit<LoggedSet, "pieces"> & { pieces: string | null }>();
+    return c.json(withPieces(row!));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes("FOREIGN KEY")) {

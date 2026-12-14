@@ -36,20 +36,21 @@ void main() {
   String route(http.Request r) => '${r.method} ${r.url.path}${r.url.hasQuery ? '?${r.url.query}' : ''}';
 
   test('sends the passphrase and parses equipment', () async {
-    final service = serviceWith((_) => http.Response(jsonEncode([barJson, dumbbellsJson]), 200));
+    final service = serviceWith((_) => http.Response(jsonEncode(equipmentJson), 200));
     final items = await service.listEquipment();
-    expect(items.map((e) => e.name), ['Bar', 'Dumbbells']);
+    expect(items.first.name, 'Bar');
+    expect(items.map((e) => e.weight), [28, 25, 5, 10, 12, 30]);
     expect(requests.single.headers['Authorization'], 'Bearer letmein');
   });
 
   test('saveEquipment POSTs new and PUTs existing', () async {
     final service = serviceWith((_) => http.Response(jsonEncode(barJson), 200));
-    const input = EquipmentInput(name: 'Bar', kind: EquipmentKind.barbell, barWeight: 28);
+    const input = EquipmentInput(kind: ItemKind.handle, name: 'Bar', weight: 28);
     await service.saveEquipment(input);
     await service.saveEquipment(input, id: 1);
     await service.deleteEquipment(1);
     expect(requests.map(route), ['POST /equipment', 'PUT /equipment/1', 'DELETE /equipment/1']);
-    expect(jsonDecode(requests.first.body), containsPair('barWeight', 28));
+    expect(jsonDecode(requests.first.body), containsPair('weight', 28));
   });
 
   test('getPlan passes the session to leave out', () async {
@@ -95,7 +96,13 @@ void main() {
         });
     expect((await service.startSession(1)).id, 7);
     final set = await service.logSet(
-        sessionId: 7, exerciseName: 'Squat', setNumber: 1, load: 78, status: SetStatus.up);
+      sessionId: 7,
+      exerciseName: 'Squat',
+      setNumber: 1,
+      load: 78,
+      status: SetStatus.up,
+      build: const SetBuild(holding: Holding.balanced, handleId: 1, pieces: [25]),
+    );
     expect(set.status, SetStatus.up);
     await service.deleteSet(sessionId: 7, exerciseName: 'Squat', setNumber: 1);
     expect(requests.map(route), [
@@ -104,7 +111,15 @@ void main() {
       'DELETE /sessions/7/sets?exercise=Squat&set=1',
     ]);
     expect(jsonDecode(requests[1].body),
-        {'exerciseName': 'Squat', 'setNumber': 1, 'load': 78, 'status': 'up', 'equipmentId': null});
+        {
+          'exerciseName': 'Squat',
+          'setNumber': 1,
+          'load': 78,
+          'status': 'up',
+          'equipmentId': 1,
+          'holding': 'balanced',
+          'pieces': [25],
+        });
   });
 
   test('history', () async {

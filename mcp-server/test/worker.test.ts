@@ -57,7 +57,7 @@ describe('Hisso MCP Worker', () => {
       backendFetch = vi.fn(async (url: string | URL) => {
         const path = new URL(String(url)).pathname;
         if (path === '/equipment') {
-          return new Response(JSON.stringify([{ id: 1, name: 'Bar', kind: 'barbell', barWeight: 45, plates: [], weights: [] }]), {
+          return new Response(JSON.stringify([{ id: 1, kind: 'handle', name: 'Bar', weight: 45, count: 1, fits: [] }]), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           });

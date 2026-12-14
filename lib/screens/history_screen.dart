@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/equipment.dart';
 import '../models/plan.dart';
 import '../services/hisso_service.dart';
 import '../utils/format.dart';
@@ -77,6 +78,9 @@ class ExerciseHistoryScreen extends StatefulWidget {
 
 class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
   List<PastSession>? _sessions;
+
+  /// To name the handles in each set's build.
+  List<Equipment> _handles = const [];
   String? _error;
 
   @override
@@ -84,8 +88,17 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
-        final sessions = await widget.service.getHistory(widget.exercise);
-        if (mounted) setState(() => _sessions = sessions);
+        final (sessions, equipment) = await (
+          widget.service.getHistory(widget.exercise),
+          // Only names the handles: history shows without them.
+          widget.service.listEquipment().catchError((_) => <Equipment>[]),
+        ).wait;
+        if (mounted) {
+          setState(() {
+            _sessions = sessions;
+            _handles = [for (final e in equipment) if (e.isHandle) e];
+          });
+        }
       } catch (e) {
         if (mounted) setState(() => _error = e.toString());
       }
@@ -114,7 +127,7 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
                               Text('Heaviest set per session (lb)',
                                   style: Theme.of(context).textTheme.labelLarge),
                               Text(
-                                'Bar total, or one dumbbell - not the Garmin number for exercises logged with both.',
+                                'Everything lifted, or one hand for a pair.',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                               const SizedBox(height: 12),
@@ -136,7 +149,7 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text('${formatDate(session.date)} · ${session.workoutName}'),
-                        subtitle: Text(describeSets(session.sets)),
+                        subtitle: Text(describeSets(session.sets, handles: _handles)),
                       ),
                   ],
                 ),

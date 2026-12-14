@@ -1,3 +1,5 @@
+import 'equipment.dart';
+
 /// One step of a workout, mirrored from Garmin Connect.
 class WorkoutExercise {
   const WorkoutExercise({
@@ -7,6 +9,7 @@ class WorkoutExercise {
     this.targetReps = '',
     this.notes = '',
     this.rest = '',
+    this.holding = Holding.stack,
     this.equipmentId,
     this.garminCount = 1,
     this.startWeight,
@@ -18,9 +21,14 @@ class WorkoutExercise {
   final String targetReps;
   final String notes;
   final String rest;
+
+  /// How the weight is held, unless a set says otherwise.
+  final Holding holding;
+
+  /// The handle it's lifted on; null = none.
   final int? equipmentId;
 
-  /// How many implements count on the Garmin (dumbbells: 1 or 2).
+  /// The Garmin number is the load (one hand for a pair) times this.
   final int garminCount;
   final double? startWeight;
 
@@ -31,6 +39,7 @@ class WorkoutExercise {
         targetReps: (json['targetReps'] as String?) ?? '',
         notes: (json['notes'] as String?) ?? '',
         rest: (json['rest'] as String?) ?? '',
+        holding: Holding.fromValue((json['holding'] as String?) ?? 'stack'),
         equipmentId: (json['equipmentId'] as num?)?.toInt(),
         garminCount: (json['garminCount'] as num?)?.toInt() ?? 1,
         startWeight: (json['startWeight'] as num?)?.toDouble(),
