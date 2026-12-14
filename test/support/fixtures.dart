@@ -1,33 +1,21 @@
 /// Backend-shaped JSON shared by the service and screen tests.
-const barJson = {
-  'id': 1,
-  'name': 'Bar',
-  'kind': 'barbell',
-  'barWeight': 28,
-  'plates': [
-    {'weight': 25, 'pairs': 1},
-    {'weight': 5, 'pairs': 1},
-  ],
-  'weights': <num>[],
-};
+const barJson = {'id': 1, 'kind': 'handle', 'name': 'Bar', 'weight': 28, 'count': 1, 'fits': <int>[]};
 
-const dumbbellsJson = {
-  'id': 2,
-  'name': 'Dumbbells',
-  'kind': 'weights',
-  'barWeight': null,
-  'plates': <Object>[],
-  'weights': [10, 12, 30],
-};
+Map<String, Object> plateJson(int id, num weight, {int count = 2, List<int> fits = const []}) =>
+    {'id': id, 'kind': 'plate', 'name': '', 'weight': weight, 'count': count, 'fits': fits};
 
-const stepsJson = {
-  'id': 3,
-  'name': 'Steps',
-  'kind': 'bodyweight',
-  'barWeight': null,
-  'plates': <Object>[],
-  'weights': <num>[],
-};
+Map<String, Object> dumbbellJson(int id, num weight, {int count = 2}) =>
+    {'id': id, 'kind': 'dumbbell', 'name': '', 'weight': weight, 'count': count, 'fits': <int>[]};
+
+/// A bar (28), a pair of 25s and of 5s, and fixed dumbbells 10, 12, 30 (a pair each).
+final List<Map<String, Object>> equipmentJson = [
+  barJson,
+  plateJson(5, 25),
+  plateJson(6, 5),
+  dumbbellJson(7, 10),
+  dumbbellJson(8, 12),
+  dumbbellJson(9, 30),
+];
 
 Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', String link = ''}) => {
       'workout': {'id': workoutId, 'name': name, 'position': 0, 'notes': '', 'link': link},
@@ -40,25 +28,30 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', Strin
           'targetReps': '8-12',
           'notes': 'Slow down',
           'rest': '90s',
+          'holding': 'balanced',
           'equipmentId': 1,
           'garminCount': 1,
           'startWeight': null,
-          'equipment': barJson,
-          'loads': [28, 38, 78, 88],
           'suggestion': {
             'load': 78,
             'garmin': 78,
-            'build': {
-              'bar': 28,
-              'perSide': [25],
-            },
+            'holding': 'balanced',
+            'handleId': 1,
+            'pieces': [25],
           },
           'last': {
             'sessionId': 3,
             'workoutName': name,
             'date': '2026-11-28 12:00:00',
             'sets': [
-              {'setNumber': 1, 'load': 78, 'status': 'keep'},
+              {
+                'setNumber': 1,
+                'load': 78,
+                'status': 'keep',
+                'equipmentId': 1,
+                'holding': 'balanced',
+                'pieces': [25],
+              },
             ],
           },
         },
@@ -70,12 +63,17 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', Strin
           'targetReps': '10',
           'notes': '',
           'rest': '',
-          'equipmentId': 2,
+          'holding': 'pair',
+          'equipmentId': null,
           'garminCount': 2,
           'startWeight': 12,
-          'equipment': dumbbellsJson,
-          'loads': [10, 12, 30],
-          'suggestion': {'load': 12, 'garmin': 24, 'build': null},
+          'suggestion': {
+            'load': 12,
+            'garmin': 24,
+            'holding': 'pair',
+            'handleId': null,
+            'pieces': [12],
+          },
           'last': null,
         },
         {
@@ -86,20 +84,21 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', Strin
           'targetReps': '10-15',
           'notes': '',
           'rest': '',
-          'equipmentId': 3,
+          'holding': 'stack',
+          'equipmentId': null,
           'garminCount': 1,
           'startWeight': null,
-          'equipment': stepsJson,
-          'loads': <num>[],
-          'suggestion': null,
+          'suggestion': {
+            'load': 0,
+            'garmin': 0,
+            'holding': 'stack',
+            'handleId': null,
+            'pieces': <num>[],
+          },
           'last': null,
         },
       ],
-      'equipment': [
-        {...barJson, 'loads': [28, 38, 78, 88]},
-        {...dumbbellsJson, 'loads': [10, 12, 30]},
-        {...stepsJson, 'loads': <num>[]},
-      ],
+      'equipment': equipmentJson,
     };
 
 Map<String, Object?> workoutJson({int id = 1, String name = 'Upper A', String link = ''}) => {

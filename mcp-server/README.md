@@ -100,7 +100,7 @@ itself is reachable, same check the connect screen and backend both use.
 | --- | --- | --- |
 | `list_equipment` | `GET /equipment` | |
 | `save_equipment` | `POST /equipment`, `PUT /equipment/:id` | Creates, or replaces when `id` is given. |
-| `delete_equipment` | `DELETE /equipment/:id` | Exercises keep existing, without equipment. |
+| `delete_equipment` | `DELETE /equipment/:id` | Exercises and logged sets on a deleted handle keep existing, without it. |
 | `list_workouts` | `GET /workouts` | Rotation order. |
 | `save_workout` | `POST /workouts`, `PUT /workouts/:id` | Copies a Garmin workout in; replacing keeps history. |
 | `delete_workout` | `DELETE /workouts/:id` | History is kept. |

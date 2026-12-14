@@ -1,12 +1,12 @@
 // Parses request bodies into clean values, or a user-facing error.
-import type { EquipmentKind, PlatePair, SetStatus } from "./loads";
+import { HOLDINGS, type Holding, type ItemKind, type SetStatus } from "./loads";
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const ok = <T>(value: T): Parsed<T> => ({ ok: true, value });
 const fail = <T>(error: string): Parsed<T> => ({ ok: false, error });
 
-const KINDS: readonly EquipmentKind[] = ["barbell", "weights", "bodyweight"];
+const KINDS: readonly ItemKind[] = ["handle", "plate", "dumbbell"];
 const STATUSES: readonly SetStatus[] = ["up", "keep", "down"];
 export const MAX_NAME_LENGTH = 100;
 const MAX_TEXT_LENGTH = 1000;
@@ -50,54 +50,42 @@ function parseLink(raw: unknown): Parsed<string | null> {
 }
 
 export interface EquipmentInput {
+  kind: ItemKind;
   name: string;
-  kind: EquipmentKind;
-  barWeight: number | null;
-  plates: PlatePair[];
-  weights: number[];
+  weight: number;
+  count: number;
+  fits: number[];
 }
 
+const isId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1;
+
+/** A handle needs a name; plates and dumbbells are known by their weight. */
 export function parseEquipment(body: unknown): Parsed<EquipmentInput> {
   if (!isObj(body)) return fail("Body must be a JSON object.");
-  const name = parseName(body.name);
-  if (!name.ok) return name;
   const kind = body.kind;
   if (typeof kind !== "string" || !(KINDS as string[]).includes(kind)) {
     return fail(`kind must be one of: ${KINDS.join(", ")}.`);
   }
-  const value: EquipmentInput = {
-    name: name.value,
-    kind: kind as EquipmentKind,
-    barWeight: null,
-    plates: [],
-    weights: [],
-  };
-  if (kind === "barbell") {
-    if (!isWeight(body.barWeight)) return fail("barWeight must be a weight in lb.");
-    value.barWeight = body.barWeight;
-    const plates = body.plates ?? [];
-    if (!Array.isArray(plates)) return fail("plates must be a list of {weight, pairs}.");
-    for (const p of plates) {
-      if (!isObj(p) || !isWeight(p.weight) || p.weight === 0) {
-        return fail("Each plate needs a weight above 0.");
-      }
-      if (typeof p.pairs !== "number" || !Number.isInteger(p.pairs) || p.pairs < 1 || p.pairs > 20) {
-        return fail("Each plate needs a whole number of pairs (1-20).");
-      }
-      value.plates.push({ weight: p.weight, pairs: p.pairs });
-    }
+  let name = "";
+  if (kind === "handle") {
+    const parsed = parseName(body.name);
+    if (!parsed.ok) return parsed;
+    name = parsed.value;
   }
-  if (kind === "weights") {
-    const weights = body.weights;
-    if (!Array.isArray(weights) || weights.length === 0) {
-      return fail("weights must be a non-empty list of weights in lb.");
-    }
-    if (weights.length > 200 || !weights.every((w) => isWeight(w) && w > 0)) {
-      return fail("Every weight must be above 0.");
-    }
-    value.weights = [...new Set(weights as number[])].sort((a, b) => a - b);
+  if (!isWeight(body.weight)) return fail("weight must be a weight in lb.");
+  if (kind !== "handle" && body.weight === 0) return fail("weight must be above 0.");
+  const count = body.count ?? 1;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 50) {
+    return fail("count must be a whole number from 1 to 50.");
   }
-  return ok(value);
+  let fits: number[] = [];
+  if (kind === "plate" && body.fits != null) {
+    if (!Array.isArray(body.fits) || body.fits.length > 50 || !body.fits.every(isId)) {
+      return fail("fits must be a list of handle ids ([] = every handle).");
+    }
+    fits = [...new Set(body.fits as number[])];
+  }
+  return ok({ kind: kind as ItemKind, name, weight: body.weight, count, fits });
 }
 
 export interface ExerciseInput {
@@ -106,6 +94,7 @@ export interface ExerciseInput {
   targetReps: string;
   notes: string;
   rest: string;
+  holding: Holding;
   equipmentId: number | null;
   garminCount: number;
   startWeight: number | null;
@@ -139,6 +128,11 @@ function parseExercise(raw: unknown, index: number): Parsed<ExerciseInput> {
   if (equipmentId !== null && (typeof equipmentId !== "number" || !Number.isInteger(equipmentId))) {
     return fail(`${at}: equipmentId must be an equipment id or null.`);
   }
+  // Default: balanced on a handle, else a stack.
+  const holding = raw.holding ?? (equipmentId === null ? "stack" : "balanced");
+  if (typeof holding !== "string" || !(HOLDINGS as string[]).includes(holding)) {
+    return fail(`${at}: holding must be one of: ${HOLDINGS.join(", ")}.`);
+  }
   const garminCount = raw.garminCount ?? 1;
   if (garminCount !== 1 && garminCount !== 2) return fail(`${at}: garminCount must be 1 or 2.`);
   const startWeight = raw.startWeight ?? null;
@@ -151,6 +145,7 @@ function parseExercise(raw: unknown, index: number): Parsed<ExerciseInput> {
     targetReps: targetReps.value,
     notes: notes.value,
     rest: rest.value,
+    holding: holding as Holding,
     equipmentId: equipmentId as number | null,
     garminCount,
     startWeight: startWeight as number | null,
@@ -186,6 +181,8 @@ export interface SetInput {
   load: number;
   status: SetStatus;
   equipmentId: number | null;
+  holding: Holding | null;
+  pieces: number[] | null;
 }
 
 export function parseSet(body: unknown): Parsed<SetInput> {
@@ -205,12 +202,25 @@ export function parseSet(body: unknown): Parsed<SetInput> {
   if (equipmentId !== null && (typeof equipmentId !== "number" || !Number.isInteger(equipmentId) || equipmentId < 1)) {
     return fail("equipmentId must be an equipment id, or null.");
   }
+  const holding = body.holding ?? null;
+  if (holding !== null && (typeof holding !== "string" || !(HOLDINGS as string[]).includes(holding))) {
+    return fail(`holding must be one of: ${HOLDINGS.join(", ")}, or null.`);
+  }
+  const pieces = body.pieces ?? null;
+  if (pieces !== null) {
+    if (holding === null) return fail("pieces need a holding.");
+    if (!Array.isArray(pieces) || pieces.length > 100 || !pieces.every((w) => isWeight(w) && w > 0)) {
+      return fail("pieces must be a list of weights above 0.");
+    }
+  }
   return ok({
     exerciseName: name.value,
     setNumber,
     load: body.load,
     status: status as SetStatus,
     equipmentId,
+    holding: holding as Holding | null,
+    pieces: pieces === null ? null : [...(pieces as number[])].sort((a, b) => b - a),
   });
 }
 

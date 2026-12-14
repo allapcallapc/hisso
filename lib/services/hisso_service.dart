@@ -147,14 +147,16 @@ class HissoService {
     required int setNumber,
     required double load,
     required SetStatus status,
-    int? equipmentId,
+    required SetBuild build,
   }) async {
     final json = await _send('PUT', '/sessions/$sessionId/sets', 'Could not save the set.', body: {
       'exerciseName': exerciseName,
       'setNumber': setNumber,
       'load': load,
       'status': status.value,
-      'equipmentId': equipmentId,
+      'equipmentId': build.handleId,
+      'holding': build.holding.value,
+      'pieces': build.pieces,
     });
     return LoggedSet.fromJson(json as Map<String, dynamic>);
   }

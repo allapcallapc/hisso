@@ -1,132 +1,134 @@
 import { describe, expect, test } from "vitest";
 
-import type { Equipment } from "../src/loads";
-import { nextWorkoutId, planExercise, startEquipment } from "../src/plan";
-import type { PastSession, WorkoutExercise } from "../src/types";
+import { nextWorkoutId, planExercise, startBuild } from "../src/plan";
+import type { Holding, LoggedSet, PastSession, WorkoutExercise } from "../src/types";
+import { BAR, DB_HANDLE, items } from "./fixtures";
 
-const bar: Equipment = {
-  id: 1,
-  name: "Bar",
-  kind: "barbell",
-  barWeight: 28,
-  plates: [
-    { weight: 25, pairs: 1 },
-    { weight: 10, pairs: 2 },
-    { weight: 5, pairs: 1 },
-  ],
-  weights: [],
-};
-
-const dumbbells: Equipment = {
-  id: 2,
-  name: "Dumbbells",
-  kind: "weights",
-  barWeight: null,
-  plates: [],
-  weights: [10, 12, 30],
-};
-
-const exercise: WorkoutExercise = {
+const squat: WorkoutExercise = {
   id: 1,
   position: 0,
   name: "Squat",
   sets: 3,
-  targetReps: "8-12",
+  targetReps: "5-7",
   notes: "",
   rest: "",
-  equipmentId: 1,
+  holding: "balanced",
+  equipmentId: BAR,
   garminCount: 1,
   startWeight: null,
 };
 
-function session(...sets: Array<[number, number, "up" | "keep" | "down"]>): PastSession {
+const goblet: WorkoutExercise = { ...squat, name: "Goblet Squat", holding: "stack", equipmentId: null };
+
+type SetSpec = [number, number, LoggedSet["status"], Partial<LoggedSet>?];
+
+function session(...sets: SetSpec[]): PastSession {
   return {
     sessionId: 1,
     workoutName: "Lower D",
     date: "2026-11-28 12:00:00",
-    sets: sets.map(([setNumber, load, status]) => ({ setNumber, load, status, equipmentId: null })),
+    sets: sets.map(([setNumber, load, status, extra]) => ({
+      setNumber,
+      load,
+      status,
+      equipmentId: null,
+      holding: null,
+      pieces: null,
+      ...extra,
+    })),
   };
 }
 
+const built = (holding: Holding, equipmentId: number | null, pieces: number[]) => ({ holding, equipmentId, pieces });
+
 describe("planExercise", () => {
-  test("no history and no start weight: no suggestion", () => {
-    const planned = planExercise(exercise, bar, null);
-    expect(planned.suggestion).toBeNull();
-    expect(planned.loads[0]).toBe(28);
+  test("no history and no start weight: the lightest build", () => {
+    expect(planExercise(squat, items, null).suggestion).toEqual({
+      load: 17,
+      garmin: 17,
+      holding: "balanced",
+      handleId: BAR,
+      pieces: [],
+    });
   });
 
   test("start weight is snapped to a buildable load", () => {
-    const planned = planExercise({ ...exercise, startWeight: 80 }, bar, null);
-    expect(planned.suggestion).toEqual({ load: 78, garmin: 78, build: { bar: 28, perSide: [25] } });
+    expect(planExercise({ ...squat, startWeight: 70 }, items, null).suggestion).toMatchObject({
+      load: 72,
+      pieces: [22, 5.5],
+    });
   });
 
-  test("all sets 'up' moves to the next buildable load", () => {
-    const planned = planExercise(exercise, bar, session([1, 78, "up"], [2, 78, "up"], [3, 78, "up"]));
-    // 78 = 25/side; next per-side step is 30 (25 + 5) -> 88.
-    expect(planned.suggestion?.load).toBe(88);
-    expect(planned.suggestion?.build).toEqual({ bar: 28, perSide: [25, 5] });
+  test("all sets 'up' moves to the next buildable load, with its plates", () => {
+    const b = built("balanced", BAR, [22, 2.75]);
+    const planned = planExercise(squat, items, session([1, 66.5, "up", b], [2, 66.5, "up", b], [3, 66.5, "up", b]));
+    expect(planned.suggestion).toMatchObject({ load: 72, garmin: 72, pieces: [22, 5.5] });
   });
 
-  test("a session cut short doesn't count as ready to go up", () => {
-    const planned = planExercise(exercise, bar, session([1, 78, "up"]));
-    expect(planned.suggestion?.load).toBe(78);
+  test("a session cut short doesn't go up; keeping keeps last time's very build", () => {
+    // 22.5 per end could also be 11 + 11 + ... but last time's pieces stay.
+    const planned = planExercise(squat, items, session([1, 66.5, "up", built("balanced", BAR, [22, 2.75])]));
+    expect(planned.suggestion).toMatchObject({ load: 66.5, pieces: [22, 2.75] });
   });
 
-  test("any 'down' moves one step lower; the last set's load is the base", () => {
-    const planned = planExercise(exercise, bar, session([1, 78, "keep"], [2, 88, "down"]));
-    expect(planned.suggestion?.load).toBe(78);
+  test("any 'down' moves one step lower from the last set", () => {
+    const b = built("balanced", BAR, [22, 5.5]);
+    expect(planExercise(squat, items, session([1, 66.5, "keep"], [2, 72, "down", b])).suggestion.load).toBe(66.5);
   });
 
-  test("dumbbells: Garmin number counts both when garminCount is 2", () => {
-    const planned = planExercise(
-      { ...exercise, sets: 2, equipmentId: 2, garminCount: 2 },
-      dumbbells,
-      session([1, 12, "up"], [2, 12, "up"]),
-    );
-    expect(planned.suggestion).toEqual({ load: 30, garmin: 60, build: null });
+  test("10 + 8 steps with dumbbells, not plates", () => {
+    const b = built("stack", null, [12, 5]);
+    const planned = planExercise(goblet, items, session([1, 17, "up", b], [2, 17, "up", b], [3, 17, "up", b]));
+    expect(planned.suggestion).toMatchObject({ load: 18, holding: "stack", handleId: null, pieces: [10, 8] });
   });
 
-  test("bodyweight never gets a suggestion", () => {
-    const planned = planExercise(
-      { ...exercise, startWeight: 10 },
-      { ...bar, kind: "bodyweight" },
-      session([1, 0, "up"]),
-    );
-    expect(planned.suggestion).toBeNull();
+  test("starts held like the last set, even if the exercise says otherwise", () => {
+    const b = built("stack", DB_HANDLE, [44, 11]);
+    expect(startBuild(goblet, session([1, 58, "keep", b]), items)).toEqual({ holding: "stack", handleId: DB_HANDLE });
+    expect(planExercise(goblet, items, session([1, 58, "keep", b])).suggestion).toMatchObject({
+      load: 58,
+      pieces: [44, 11],
+    });
   });
 
-  test("no equipment: keeps the logged load as-is", () => {
-    const planned = planExercise({ ...exercise, equipmentId: null }, null, session([1, 50, "up"]));
-    expect(planned.suggestion).toEqual({ load: 50, garmin: 50, build: null });
-  });
-});
-
-describe("startEquipment", () => {
-  const byId = (id: number | null) => [bar, dumbbells].find((q) => q.id === id) ?? null;
-
-  test("the exercise's own equipment without history", () => {
-    expect(startEquipment(exercise, null, byId)).toBe(bar);
+  test("old logs (no build) start held like the exercise, and step from their number", () => {
+    expect(startBuild(squat, session([1, 70, "keep"]), items)).toEqual({ holding: "balanced", handleId: BAR });
+    const planned = planExercise({ ...squat, sets: 1 }, items, session([1, 70, "up"]));
+    expect(planned.suggestion).toMatchObject({ load: 72, pieces: [22, 5.5] });
   });
 
-  test("what the last session's last set was lifted with", () => {
-    const last = session([1, 78, "keep"], [2, 12, "keep"]);
-    last.sets[1].equipmentId = 2;
-    expect(startEquipment(exercise, last, byId)).toBe(dumbbells);
+  test("a weight typed by hand: keep suggests it exactly, unbuilt", () => {
+    const typed = { holding: "stack" as const, pieces: null };
+    expect(planExercise({ ...goblet, sets: 1 }, items, session([1, 19.5, "keep", typed])).suggestion).toMatchObject({
+      load: 19.5,
+      pieces: null,
+    });
   });
 
-  test("the exercise's own when the last set was entered by hand or its equipment is gone", () => {
-    expect(startEquipment(exercise, session([1, 18, "keep"]), byId)).toBe(bar);
-    const gone = session([1, 18, "keep"]);
-    gone.sets[0].equipmentId = 99;
-    expect(startEquipment(exercise, gone, byId)).toBe(bar);
+  test("a pair: the number is one hand, times garminCount on the Garmin", () => {
+    const curl = { ...squat, holding: "pair" as const, equipmentId: DB_HANDLE, sets: 1, garminCount: 2 };
+    const planned = planExercise(curl, items, session([1, 19, "up", built("pair", DB_HANDLE, [5.5, 2.5])]));
+    expect(planned.suggestion).toMatchObject({ load: 24, garmin: 48, pieces: [5.5, 5] });
   });
-});
 
-describe("planExercise with a weight entered by hand", () => {
-  test("keep suggests the exact weight; up steps to the next buildable one", () => {
-    const own = { ...exercise, equipmentId: 2, sets: 1 };
-    expect(planExercise(own, dumbbells, session([1, 18, "keep"])).suggestion?.load).toBe(18);
-    expect(planExercise(own, dumbbells, session([1, 18, "up"])).suggestion?.load).toBe(30);
+  test("old logs (no build) of dumbbells step with dumbbells, not plates", () => {
+    const row = { ...goblet, holding: "pair" as const, sets: 1 };
+    // 30 per hand: plates could make 30.25 (22 + 5.5 + 2.75), dumbbells 32.
+    expect(planExercise(row, items, session([1, 30, "up"])).suggestion).toMatchObject({ load: 32, pieces: [30, 2] });
+  });
+
+  test("last time's build that can't be made any more is rebuilt", () => {
+    const b = built("balanced", BAR, [44]);
+    const noBigPlates = items.filter((i) => i.weight !== 44);
+    expect(planExercise(squat, noBigPlates, session([1, 105, "keep", b])).suggestion).toMatchObject({
+      load: 105,
+      pieces: [22, 11, 5.5, 5.5],
+    });
+  });
+
+  test("a handle that's gone means none", () => {
+    const gone = session([1, 18, "keep", built("stack", 99, [10, 8])]);
+    expect(startBuild(goblet, gone, items)).toEqual({ holding: "stack", handleId: null });
   });
 });
 

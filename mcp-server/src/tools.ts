@@ -29,9 +29,15 @@ const exerciseSchema = z.object({
   targetReps: z.string().max(1000).optional().describe('Target reps as written in Garmin, e.g. "8-12", "10" or "45s".'),
   notes: z.string().max(1000).optional().describe('The Garmin step notes.'),
   rest: z.string().max(1000).optional().describe('Rest between sets, e.g. "90s".'),
-  equipmentId: z.number().int().nullable().optional().describe('Id of the equipment used (see list_equipment); null for none.'),
-  garminCount: z.union([z.literal(1), z.literal(2)]).optional().describe('For dumbbells: 1 if the Garmin gets one dumbbell\'s weight, 2 if both added. Default 1.'),
-  startWeight: weight.nullable().optional().describe('Load (one implement, or barbell total) to suggest before there is any history.'),
+  holding: z
+    .enum(['balanced', 'stack', 'pair'])
+    .optional()
+    .describe(
+      'How the weight is held: "balanced" = one handle with the same plates on both ends (barbell lifts); "pair" = the same build in each hand (two dumbbells, or two loaded dumbbell handles); "stack" = anything held as one weight (one dumbbell, 10 + 8 together, a goblet with all the weight on one end, a plate on the chest, bodyweight). Default: balanced with a handle, else stack.',
+    ),
+  equipmentId: z.number().int().nullable().optional().describe('Id of the handle it\'s lifted on (a list_equipment item of kind "handle"); null for none (fixed dumbbells, plates held, bodyweight).'),
+  garminCount: z.union([z.literal(1), z.literal(2)]).optional().describe('The Garmin number is the load (one hand for a pair) times this: 2 only if the Garmin wants both dumbbells added. Default 1.'),
+  startWeight: weight.nullable().optional().describe('Load to suggest before there is any history (one hand for a pair, everything otherwise).'),
 });
 
 /**
@@ -43,7 +49,8 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     'list_equipment',
     {
       title: 'List equipment',
-      description: 'Lists the equipment the user owns: barbells (bar weight + plate pairs), sets of weights (e.g. dumbbells) and bodyweight items.',
+      description:
+        'Lists every physical piece the user owns, from which each set is built: handles (barbell, dumbbell handles: name, weight, count), plates (weight, count of plates - not pairs - and fits = the handle ids they go on, [] = any) and fixed dumbbells (weight, count).',
       annotations: { readOnlyHint: true },
     },
     () => run(() => client.listEquipment()),
@@ -54,14 +61,17 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Add or update equipment',
       description:
-        'Adds a piece of equipment, or replaces it when id is given. kind "barbell" needs barWeight and plates (pairs owned per plate weight); kind "weights" needs every weight available for ONE implement (e.g. one dumbbell); "bodyweight" needs nothing. All weights in lb.',
+        'Adds one kind of piece the user owns, or replaces it when id is given: a "handle" (a bar or dumbbell handle; needs a name), a "plate" (one plate weight) or a "dumbbell" (one fixed dumbbell weight). count = how many pieces (plates: every plate, so a pair is 2). All weights in lb.',
       inputSchema: {
-        id: z.number().int().optional().describe('Equipment to replace; omit to add new.'),
-        name: z.string().min(1).max(100),
-        kind: z.enum(['barbell', 'weights', 'bodyweight']),
-        barWeight: weight.nullable().optional(),
-        plates: z.array(z.object({ weight: weight, pairs: z.number().int().min(1).max(20) })).optional(),
-        weights: z.array(weight).optional(),
+        id: z.number().int().optional().describe('Item to replace; omit to add new.'),
+        kind: z.enum(['handle', 'plate', 'dumbbell']),
+        name: z.string().max(100).optional().describe('Handles only, e.g. "Barbell".'),
+        weight: weight.describe('One piece\'s weight (a handle\'s empty weight).'),
+        count: z.number().int().min(1).max(50).optional().describe('How many (default 1).'),
+        fits: z
+          .array(z.number().int())
+          .optional()
+          .describe('Plates only: ids of the handles it goes on (e.g. a dumbbell\'s own small plates); [] or omitted = every handle, and loose.'),
       },
     },
     ({ id, ...input }) => run(() => client.saveEquipment(input, id)),
@@ -71,7 +81,7 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     'delete_equipment',
     {
       title: 'Delete equipment',
-      description: 'Deletes a piece of equipment. Exercises using it are kept but lose their equipment.',
+      description: 'Deletes an equipment item. Exercises and logged sets on a deleted handle are kept, without the handle.',
       inputSchema: { id: z.number().int() },
       annotations: { destructiveHint: true },
     },
@@ -93,7 +103,7 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Add or update a workout',
       description:
-        'Adds a workout copied from Garmin Connect (e.g. from a screenshot), or replaces an existing one (all its exercises) when id is given. Keep names exactly as in Garmin. Logged history is keyed by exercise name, so it survives replacing a workout. Call list_equipment first to set equipmentId.',
+        'Adds a workout copied from Garmin Connect (e.g. from a screenshot), or replaces an existing one (all its exercises) when id is given. Keep names exactly as in Garmin. Logged history is keyed by exercise name, so it survives replacing a workout. Call list_equipment first to set equipmentId (a handle) and pick each exercise\'s holding.',
       inputSchema: {
         id: z.number().int().optional().describe('Workout to replace; omit to add new.'),
         name: z.string().min(1).max(100).describe('Workout name as in Garmin, e.g. "Upper A".'),
@@ -128,7 +138,7 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Get a workout plan',
       description:
-        'Gets a workout with the suggested load for each exercise (the number to type on the Garmin, and plates per side for a barbell) and what was done last time. Without workoutId, returns the next workout in the rotation.',
+        'Gets a workout with the suggestion for each exercise (load, the number to type on the Garmin, and how to build it: holding, handleId and pieces - one end for balanced and a pair on handles, one hand for a pair of dumbbells, everything for a stack) and what was done last time. Without workoutId, returns the next workout in the rotation.',
       inputSchema: { workoutId: z.number().int().optional() },
       annotations: { readOnlyHint: true },
     },
@@ -150,7 +160,7 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Get exercise history',
       description:
-        'Gets the logged sessions of one exercise, newest first: per set, the load and a status ("up" = ready to go up, "keep", "down" = too heavy). Use it to review progress or spot a stalled lift.',
+        'Gets the logged sessions of one exercise, newest first: per set, the load, how it was built (holding, handle, pieces) and a status ("up" = ready to go up, "keep", "down" = too heavy). Use it to review progress or spot a stalled lift.',
       inputSchema: {
         exercise: z.string().min(1).max(100),
         limit: z.number().int().min(1).max(500).optional().describe('Max sessions (default 50).'),

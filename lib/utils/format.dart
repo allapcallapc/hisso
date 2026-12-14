@@ -1,6 +1,5 @@
 import '../models/equipment.dart';
 import '../models/plan.dart';
-import 'loads.dart';
 
 /// A weight without pointless zeros: 45 -> "45", 2.5 -> "2.5", 2.75 -> "2.75".
 String formatWeight(double weight) {
@@ -8,25 +7,26 @@ String formatWeight(double weight) {
   return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
-/// How to build [load] with the exercise's equipment, in words; null when
-/// there's nothing to explain (no equipment, bodyweight).
-String? describeBuild(PlannedExercise planned, double load, {BarbellBuild? build}) {
-  final equipment = planned.equipment;
-  switch (equipment?.kind) {
-    case EquipmentKind.barbell:
-      final b = build ??
-          buildBarbell(load, equipment!.barWeight ?? 0, equipment.plates);
-      if (b == null) return '${formatWeight(load)} total on ${equipment!.name}';
-      if (b.perSide.isEmpty) return 'Empty bar (${formatWeight(b.bar)})';
-      return '${b.perSide.map(formatWeight).join(' + ')} per side '
-          '(bar ${formatWeight(b.bar)})';
-    case EquipmentKind.weights:
-      final count = planned.exercise.garminCount;
-      return count == 2
-          ? '2 × ${formatWeight(load)} (${equipment!.name})'
-          : '${formatWeight(load)} (${equipment!.name})';
-    default:
-      return null;
+/// A build in words: "Barbell + 22 + 5.5 each end", "10 + 8",
+/// "Each hand: Adjustable dumbbell + 5.5 + 5 each end". [handle] names
+/// the handle (null when it's unknown or there's none); null when the
+/// build has no pieces recorded (typed by hand).
+String? describeBuild(SetBuild build, {Equipment? handle}) {
+  final pieces = build.pieces;
+  if (pieces == null) return null;
+  final hasHandle = build.handleId != null;
+  final name = handle?.name ?? 'handle';
+  final plates = pieces.map(formatWeight).join(' + ');
+  switch (build.holding) {
+    case Holding.balanced:
+      if (!hasHandle) return pieces.isEmpty ? 'Nothing' : '$plates each end';
+      return pieces.isEmpty ? 'Empty $name' : '$name + $plates each end';
+    case Holding.pair:
+      if (!hasHandle) return pieces.isEmpty ? 'Nothing' : 'Each hand: $plates';
+      return pieces.isEmpty ? 'Each hand: empty $name' : 'Each hand: $name + $plates each end';
+    case Holding.stack:
+      if (!hasHandle) return pieces.isEmpty ? 'Bodyweight' : plates;
+      return pieces.isEmpty ? name : '$name + $plates on one end';
   }
 }
 
@@ -47,6 +47,34 @@ String formatDate(String backendTimestamp) {
 /// A logged load for display: 0 means bodyweight only ("BW").
 String formatLoad(double load) => load == 0 ? 'BW' : formatWeight(load);
 
-/// "78 ↑ · 78 ↑ · 83 =" - a session's sets at a glance.
-String describeSets(List<LoggedSet> sets) =>
-    sets.map((s) => '${formatLoad(s.load)} ${s.status.symbol}').join(' · ');
+/// A session's sets at a glance, runs of the same set grouped:
+/// "18 × 3 ↑ (10 + 8)", or "78 ↑ · 83 =" for sets logged before builds.
+/// [handles] names the handles in the builds.
+String describeSets(List<LoggedSet> sets, {List<Equipment> handles = const []}) {
+  Equipment? handleFor(int? id) {
+    for (final h in handles) {
+      if (h.id == id) return h;
+    }
+    return null;
+  }
+
+  final runs = <({String load, String symbol, String built, int count})>[];
+  for (final set in sets) {
+    final build = set.build;
+    var described = build == null ? null : describeBuild(build, handle: handleFor(build.handleId));
+    if (described == 'Bodyweight') described = null; // "BW" says it already
+    final load = formatLoad(set.load);
+    final symbol = set.status.symbol;
+    final built = described ?? '';
+    final last = runs.isEmpty ? null : runs.last;
+    if (last != null && last.load == load && last.symbol == symbol && last.built == built) {
+      runs[runs.length - 1] = (load: load, symbol: symbol, built: built, count: last.count + 1);
+    } else {
+      runs.add((load: load, symbol: symbol, built: built, count: 1));
+    }
+  }
+  return runs.map((run) {
+    final times = run.count > 1 ? ' × ${run.count}' : '';
+    return '${run.load}$times ${run.symbol}${run.built.isEmpty ? '' : ' (${run.built})'}';
+  }).join(' · ');
+}

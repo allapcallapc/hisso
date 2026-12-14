@@ -2,69 +2,83 @@
 // this time, the number to type on the Garmin, and how to build it.
 // Pure (no I/O) so it's unit-tested directly (test/plan.test.ts).
 import {
-  buildBarbell,
+  buildFor,
+  buildOptions,
+  canBuild,
   garminWeight,
-  loadsFor,
+  kindsNear,
+  kindsOf,
   nextLoad,
+  normalize,
   sessionStatus,
   snap,
-  type Equipment,
+  type Holding,
+  type Item,
 } from "./loads";
-import type { PastSession, PlannedExercise, Suggestion, WorkoutExercise } from "./types";
+import type { LoggedSet, PastSession, PlannedExercise, WorkoutExercise } from "./types";
 
-function suggestLoad(
-  exercise: WorkoutExercise,
-  loads: number[],
-  last: PastSession | null,
-): number | null {
-  if (last && last.sets.length > 0) {
-    const lastSet = last.sets.reduce((a, b) => (b.setNumber > a.setNumber ? b : a));
-    const status = sessionStatus(
-      last.sets.map((s) => s.status),
-      exercise.sets,
-    );
-    return nextLoad(loads, lastSet.load, status);
-  }
-  if (exercise.startWeight != null) {
-    return loads.length > 0 ? snap(loads, exercise.startWeight) : exercise.startWeight;
-  }
-  return null;
-}
+const lastSetOf = (last: PastSession | null): LoggedSet | null =>
+  last && last.sets.length > 0 ? last.sets.reduce((a, b) => (b.setNumber > a.setNumber ? b : a)) : null;
 
 /**
- * The equipment an exercise starts on: what the last session's last set
- * was lifted with, if it still exists; else the exercise's own.
+ * How an exercise starts: held like the last session's last set (if that
+ * set recorded it), else like the exercise itself.
  */
-export function startEquipment(
+export function startBuild(
   exercise: WorkoutExercise,
   last: PastSession | null,
-  byId: (id: number | null) => Equipment | null,
-): Equipment | null {
-  const lastSet = last?.sets.reduce((a, b) => (b.setNumber > a.setNumber ? b : a));
-  return byId(lastSet?.equipmentId ?? null) ?? byId(exercise.equipmentId);
+  items: Item[],
+): { holding: Holding; handleId: number | null } {
+  const lastSet = lastSetOf(last);
+  return lastSet?.holding
+    ? normalize(items, lastSet.holding, lastSet.equipmentId)
+    : normalize(items, exercise.holding, exercise.equipmentId);
 }
 
 export function planExercise(
   exercise: WorkoutExercise,
-  equipment: Equipment | null,
+  items: Item[],
   last: PastSession | null,
 ): PlannedExercise {
-  const loads = loadsFor(equipment);
-  let suggestion: Suggestion | null = null;
-  if (equipment?.kind !== "bodyweight") {
-    const load = suggestLoad(exercise, loads, last);
-    if (load != null) {
-      suggestion = {
-        load,
-        garmin: garminWeight(equipment, load, exercise.garminCount),
-        build:
-          equipment?.kind === "barbell"
-            ? buildBarbell(load, equipment.barWeight ?? 0, equipment.plates)
-            : null,
-      };
-    }
+  const { holding, handleId } = startBuild(exercise, last, items);
+  const lastSet = lastSetOf(last);
+  // Step with the kind of piece used last time (dumbbells stay dumbbells);
+  // with no recorded build, the kind that comes closest to the weight.
+  const target = lastSet ? lastSet.load : exercise.startWeight;
+  const kinds = lastSet?.pieces?.length
+    ? kindsOf(items, holding, handleId, lastSet.pieces)
+    : target != null && target > 0
+      ? kindsNear(items, holding, handleId, target)
+      : undefined;
+  const options = buildOptions(items, holding, handleId, kinds);
+  const loads = options.map((o) => o.load);
+
+  let load: number;
+  if (lastSet && last) {
+    const status = sessionStatus(
+      last.sets.map((s) => s.status),
+      exercise.sets,
+    );
+    load = nextLoad(loads, lastSet.load, status);
+  } else if (exercise.startWeight != null) {
+    load = snap(loads, exercise.startWeight);
+  } else {
+    load = loads[0] ?? 0;
   }
-  return { ...exercise, equipment, loads, suggestion, last };
+  // Fewest pieces, but the very build of last time when it's the same
+  // load and can still be built from what's owned.
+  const sameAsLast =
+    lastSet?.pieces != null &&
+    lastSet.load === load &&
+    lastSet.holding === holding &&
+    lastSet.equipmentId === handleId &&
+    canBuild(items, holding, handleId, lastSet.pieces);
+  const pieces = sameAsLast ? lastSet!.pieces : buildFor(options, load);
+  return {
+    ...exercise,
+    suggestion: { load, garmin: garminWeight(load, exercise.garminCount), holding, handleId, pieces },
+    last,
+  };
 }
 
 /**

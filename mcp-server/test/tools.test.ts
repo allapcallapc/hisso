@@ -82,13 +82,13 @@ describe('Hisso MCP tools', () => {
   });
 
   it('save_equipment rejects an unknown kind before reaching the backend', async () => {
-    const result = await client.callTool({ name: 'save_equipment', arguments: { name: 'X', kind: 'kettle' } });
+    const result = await client.callTool({ name: 'save_equipment', arguments: { kind: 'kettle', weight: 10 } });
     expect(result.isError).toBe(true);
     expect(calls).toHaveLength(0);
   });
 
   it('save_equipment and delete tools hit the right routes', async () => {
-    await client.callTool({ name: 'save_equipment', arguments: { name: 'Bar', kind: 'barbell', barWeight: 45, plates: [{ weight: 25, pairs: 2 }] } });
+    await client.callTool({ name: 'save_equipment', arguments: { kind: 'plate', weight: 25, count: 4, fits: [1] } });
     const deleted = await client.callTool({ name: 'delete_equipment', arguments: { id: 2 } });
     await client.callTool({ name: 'delete_workout', arguments: { id: 3 } });
     expect(deleted.isError).toBeFalsy();

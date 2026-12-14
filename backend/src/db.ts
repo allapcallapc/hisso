@@ -1,24 +1,24 @@
 // Row <-> API shape conversion, and the multi-row reads the routes share.
-import type { Equipment, EquipmentKind } from "./loads";
+import type { Holding, Item, ItemKind } from "./loads";
 import type { PastSession, SetStatus, Workout, WorkoutExercise } from "./types";
 
 export interface EquipmentRow {
   id: number;
-  name: string;
   kind: string;
-  bar_weight: number | null;
-  plates: string;
-  weights: string;
+  name: string;
+  weight: number;
+  count: number;
+  fits: string;
 }
 
-export function toEquipment(row: EquipmentRow): Equipment {
+export function toEquipment(row: EquipmentRow): Item {
   return {
     id: row.id,
+    kind: row.kind as ItemKind,
     name: row.name,
-    kind: row.kind as EquipmentKind,
-    barWeight: row.bar_weight,
-    plates: JSON.parse(row.plates),
-    weights: JSON.parse(row.weights),
+    weight: row.weight,
+    count: row.count,
+    fits: JSON.parse(row.fits),
   };
 }
 
@@ -39,6 +39,7 @@ interface ExerciseRow {
   target_reps: string;
   notes: string;
   rest: string;
+  holding: string;
   equipment_id: number | null;
   garmin_count: number;
   start_weight: number | null;
@@ -53,17 +54,23 @@ function toExercise(row: ExerciseRow): WorkoutExercise {
     targetReps: row.target_reps,
     notes: row.notes,
     rest: row.rest,
+    holding: row.holding as Holding,
     equipmentId: row.equipment_id,
     garminCount: row.garmin_count,
     startWeight: row.start_weight,
   };
 }
 
-export const EQUIPMENT_COLUMNS = "id, name, kind, bar_weight, plates, weights" as const;
+export const EQUIPMENT_COLUMNS = "id, kind, name, weight, count, fits" as const;
 
-export async function listEquipment(db: D1Database): Promise<Equipment[]> {
+/** Handles by name, then plates and dumbbells heaviest first. */
+export async function listEquipment(db: D1Database): Promise<Item[]> {
   const { results } = await db
-    .prepare(`select ${EQUIPMENT_COLUMNS} from equipment order by name collate nocase`)
+    .prepare(
+      `select ${EQUIPMENT_COLUMNS} from equipment
+       order by case kind when 'handle' then 0 when 'plate' then 1 else 2 end,
+                case kind when 'handle' then name end collate nocase, weight desc, id`,
+    )
     .all<EquipmentRow>();
   return results.map(toEquipment);
 }
@@ -75,7 +82,7 @@ export async function listWorkouts(db: D1Database, id?: number): Promise<Workout
     `select id, name, position, notes, link from workouts ${where} order by position, name collate nocase, id`,
   );
   const exercisesQuery = db.prepare(
-    `select id, workout_id, position, name, sets, target_reps, notes, rest, equipment_id, garmin_count, start_weight
+    `select id, workout_id, position, name, sets, target_reps, notes, rest, holding, equipment_id, garmin_count, start_weight
      from workout_exercises ${id === undefined ? "" : "where workout_id = ?"} order by workout_id, position, id`,
   );
   const [workouts, exercises] = await Promise.all([
@@ -96,6 +103,8 @@ interface LogRow {
   load: number;
   status: string;
   equipment_id: number | null;
+  holding: string | null;
+  pieces: string | null;
 }
 
 function groupSessions(rows: LogRow[]): PastSession[] {
@@ -116,6 +125,8 @@ function groupSessions(rows: LogRow[]): PastSession[] {
       load: row.load,
       status: row.status as SetStatus,
       equipmentId: row.equipment_id,
+      holding: row.holding as Holding | null,
+      pieces: row.pieces == null ? null : JSON.parse(row.pieces),
     });
   }
   return sessions;
@@ -135,7 +146,7 @@ export async function lastSession(
 ): Promise<PastSession | null> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id
+      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
        from set_logs l join sessions s on s.id = l.session_id
        where l.session_id = (
          select l2.session_id from set_logs l2 join sessions s2 on s2.id = l2.session_id
@@ -158,7 +169,7 @@ export async function exerciseHistory(
 ): Promise<PastSession[]> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id
+      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
        from set_logs l join sessions s on s.id = l.session_id
        where l.exercise_name = ?1 collate nocase
          and l.session_id in (
