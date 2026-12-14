@@ -44,6 +44,12 @@ const body = (c: { req: { json: () => Promise<unknown> } }) => c.req.json().catc
 function constraintError(error: unknown): { status: 400 | 409; message: string } | null {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("UNIQUE")) return { status: 409, message: "That name is already used." };
+  if (message.includes("NOT_A_HANDLE")) {
+    return { status: 400, message: "An equipmentId must be a handle's id (not a plate or a dumbbell)." };
+  }
+  if (message.includes("HANDLE_IN_USE")) {
+    return { status: 409, message: "This handle is used by exercises or logged sets: it has to stay a handle." };
+  }
   if (message.includes("FOREIGN KEY")) {
     return { status: 400, message: "An equipmentId doesn't match any equipment (use a handle's id)." };
   }
@@ -340,6 +346,7 @@ app.put("/sessions/:id/sets", async (c) => {
     return c.json(withPieces(row!));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("NOT_A_HANDLE")) return c.json({ error: constraintError(error)!.message }, 400);
     if (message.includes("FOREIGN KEY")) {
       return c.json({ error: "Session or equipment not found." }, 404);
     }

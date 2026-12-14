@@ -52,8 +52,16 @@ create table equipment_new (
   fits text not null default '[]' check (json_valid(fits))
 );
 
+-- Handle names are unique ignoring case; old names were unique only with
+-- it ('Barbell' and 'barbell'), so a later twin gets its id added.
 insert into equipment_new (id, kind, name, weight, count)
-  select id, 'handle', name, coalesce(bar_weight, 0), 1 from equipment where kind = 'barbell';
+  select e.id, 'handle',
+    case when exists (
+      select 1 from equipment o
+      where o.kind = 'barbell' and o.id < e.id and o.name = e.name collate nocase)
+    then e.name || ' ' || e.id else e.name end,
+    coalesce(e.bar_weight, 0), 1
+  from equipment e where e.kind = 'barbell';
 
 insert into equipment_new (kind, weight, count)
   select 'plate', w, min(50, max(2 * pairs)) from (
@@ -83,3 +91,27 @@ update workout_exercises set equipment_id = (
     and r.equipment_id in (select id from equipment where kind = 'handle'));
 
 drop table _kept_refs;
+
+-- An exercise or a set is on a handle, never on a plate or a dumbbell
+-- (those are its pieces); and a handle in use stays a handle.
+create trigger exercise_handle_insert before insert on workout_exercises
+  when new.equipment_id is not null
+    and (select kind from equipment where id = new.equipment_id) != 'handle'
+  begin select raise(abort, 'NOT_A_HANDLE'); end;
+create trigger exercise_handle_update before update of equipment_id on workout_exercises
+  when new.equipment_id is not null
+    and (select kind from equipment where id = new.equipment_id) != 'handle'
+  begin select raise(abort, 'NOT_A_HANDLE'); end;
+create trigger set_handle_insert before insert on set_logs
+  when new.equipment_id is not null
+    and (select kind from equipment where id = new.equipment_id) != 'handle'
+  begin select raise(abort, 'NOT_A_HANDLE'); end;
+create trigger set_handle_update before update of equipment_id on set_logs
+  when new.equipment_id is not null
+    and (select kind from equipment where id = new.equipment_id) != 'handle'
+  begin select raise(abort, 'NOT_A_HANDLE'); end;
+create trigger handle_in_use before update of kind on equipment
+  when old.kind = 'handle' and new.kind != 'handle'
+    and (exists (select 1 from workout_exercises where equipment_id = old.id)
+      or exists (select 1 from set_logs where equipment_id = old.id))
+  begin select raise(abort, 'HANDLE_IN_USE'); end;

@@ -10,7 +10,7 @@ class PoolPiece {
 
   final double weight;
 
-  /// [ItemKind.dumbbell] when any fixed dumbbell weighs this, else a plate.
+  /// A plate and a fixed dumbbell of the same weight are separate pieces.
   final ItemKind kind;
 
   /// How many can go in one build (each use takes [perUse] pieces).
@@ -65,36 +65,75 @@ List<PoolPiece> piecePool(List<Equipment> items, Holding holding, int? handleId,
     {Set<ItemKind>? kinds}) {
   final handle = handleOf(items, handleId);
   final per = perUse(holding, handle != null);
-  final byWeight = <int, ({double weight, ItemKind kind, int uses})>{};
+  final byKey = <(ItemKind, int), ({double weight, ItemKind kind, int uses})>{};
   for (final item in items) {
     if (item.weight <= 0 || item.isHandle) continue;
     final fits = handle != null
         ? item.kind == ItemKind.plate && (item.fits.isEmpty || item.fits.contains(handle.id))
         : item.kind == ItemKind.dumbbell || item.fits.isEmpty;
     if (!fits) continue;
-    final key = _units(item.weight);
-    final entry = byWeight[key];
-    byWeight[key] = (
-      weight: item.weight,
-      kind: item.kind == ItemKind.dumbbell ? ItemKind.dumbbell : (entry?.kind ?? item.kind),
-      uses: (entry?.uses ?? 0) + item.count ~/ per,
-    );
+    final key = (item.kind, _units(item.weight));
+    final entry = byKey[key];
+    byKey[key] = (weight: item.weight, kind: item.kind, uses: (entry?.uses ?? 0) + item.count ~/ per);
   }
   return [
-    for (final e in byWeight.values)
+    for (final e in byKey.values)
       if (e.uses > 0 && (kinds == null || kinds.isEmpty || kinds.contains(e.kind)))
         PoolPiece(weight: e.weight, kind: e.kind, uses: e.uses),
-  ]..sort((a, b) => b.weight.compareTo(a.weight));
+  ]..sort((a, b) {
+      final byWeight = b.weight.compareTo(a.weight);
+      if (byWeight != 0) return byWeight;
+      return a.kind == ItemKind.dumbbell ? -1 : 1;
+    });
 }
 
-/// Which kinds of piece [pieces] are (by weight, see [piecePool]).
+/// Whether [pieces] fit in [pool] (each weight no more than its uses).
+bool _covers(List<PoolPiece> pool, List<double> pieces) {
+  final need = <int, int>{};
+  for (final w in pieces) {
+    need[_units(w)] = (need[_units(w)] ?? 0) + 1;
+  }
+  for (final MapEntry(key: w, value: n) in need.entries) {
+    final have = pool.where((p) => _units(p.weight) == w).fold<int>(0, (a, p) => a + p.uses);
+    if (have < n) return false;
+  }
+  return true;
+}
+
+/// Which kinds of piece [pieces] are: the kinds that can build them alone
+/// (a 5 can be a plate or a dumbbell), else every kind any of them is.
 Set<ItemKind> kindsOf(List<Equipment> items, Holding holding, int? handleId, List<double> pieces) {
+  if (pieces.isEmpty) return {};
+  final alone = {
+    for (final kind in const [ItemKind.dumbbell, ItemKind.plate])
+      if (_covers(piecePool(items, holding, handleId, kinds: {kind}), pieces)) kind,
+  };
+  if (alone.isNotEmpty) return alone;
   final all = piecePool(items, holding, handleId);
   return {
     for (final w in pieces)
       for (final p in all)
         if (_units(p.weight) == _units(w)) p.kind,
   };
+}
+
+/// The kind of piece to step with when only a load is known (typed by
+/// hand): the kind that comes closest to it, dumbbells on a tie. Empty
+/// when nothing can be built.
+Set<ItemKind> kindsNear(List<Equipment> items, Holding holding, int? handleId, double load) {
+  ItemKind? best;
+  int? bestDistance;
+  for (final kind in const [ItemKind.dumbbell, ItemKind.plate]) {
+    if (piecePool(items, holding, handleId, kinds: {kind}).isEmpty) continue;
+    final options = buildOptions(items, holding, handleId, kinds: {kind});
+    if (options.isEmpty) continue;
+    final distance = options.map((o) => (_units(o.load) - _units(load)).abs()).reduce((a, b) => a < b ? a : b);
+    if (bestDistance == null || distance < bestDistance) {
+      best = kind;
+      bestDistance = distance;
+    }
+  }
+  return {if (best != null) best};
 }
 
 /// The load a build makes: one hand for a pair, everything otherwise.
@@ -175,6 +214,11 @@ BuildOption? stepOption(List<BuildOption> options, double load, int direction) {
   return null;
 }
 
-/// How many more of [weight] the build can take, given [pieces] in it.
-int piecesLeft(PoolPiece piece, List<double> pieces) =>
-    piece.uses - pieces.where((w) => _units(w) == _units(piece.weight)).length;
+/// How many more of [piece] the build can take, given [pieces] in it. A
+/// weight that is both a plate and a dumbbell counts against both.
+int piecesLeft(List<PoolPiece> pool, PoolPiece piece, List<double> pieces) {
+  final w = _units(piece.weight);
+  final total = pool.where((p) => _units(p.weight) == w).fold<int>(0, (a, p) => a + p.uses);
+  final left = total - pieces.where((x) => _units(x) == w).length;
+  return left < piece.uses ? (left < 0 ? 0 : left) : piece.uses;
+}

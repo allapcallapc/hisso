@@ -50,7 +50,8 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
     try {
       final input = result.input;
       if (input == null) {
-        await widget.service.deleteEquipment(existing!.id);
+        if (!await _confirmDelete(existing!)) return;
+        await widget.service.deleteEquipment(existing.id);
       } else {
         await widget.service.saveEquipment(input, id: existing?.id);
       }
@@ -58,6 +59,28 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
     } catch (e) {
       _showError(e);
     }
+  }
+
+  Future<bool> _confirmDelete(Equipment item) async {
+    final name = item.isHandle ? item.name : '${formatWeight(item.weight)} lb ${item.kind.label.toLowerCase()}';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete $name?'),
+        content: Text(item.isHandle
+            ? 'Exercises and logged sets on it lose their handle. Their weights stay.'
+            : 'It stops being suggested in builds. Logged sets keep their weights.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('equipment-delete-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   Future<void> _add() async {

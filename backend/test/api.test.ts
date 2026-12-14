@@ -270,6 +270,14 @@ describe("workouts, sessions and plans", () => {
       (await call("POST", "/workouts", { name: "Bad", exercises: [{ name: "X", equipmentId: 999999 }] })).status,
     ).toBe(400);
     expect((await call("POST", "/workouts", { name: "Bad", exercises: [{ name: "X", holding: "juggle" }] })).status).toBe(400);
+    // A plate or a dumbbell isn't a handle.
+    const dumbbell = (await call<Item[]>("GET", "/equipment")).data.find((e) => e.kind === "dumbbell")!;
+    const notHandle = await call<{ error: string }>("POST", "/workouts", {
+      name: "Bad",
+      exercises: [{ name: "X", equipmentId: dumbbell.id }],
+    });
+    expect(notHandle.status).toBe(400);
+    expect(notHandle.data.error).toMatch(/handle/);
     expect((await call("POST", "/workouts", { name: "Plan A", exercises: [] })).status).toBe(409);
     expect((await call("GET", "/workouts/999999")).status).toBe(404);
   });
@@ -401,6 +409,12 @@ describe("workouts, sessions and plans", () => {
     expect((await call("GET", "/history")).status).toBe(400);
   });
 
+  test("a handle in use stays a handle", async () => {
+    const res = await call("PUT", `/equipment/${barId}`, { kind: "plate", weight: 28, count: 2 });
+    expect(res.status).toBe(409);
+    expect((await call<Item[]>("GET", "/equipment")).data.find((e) => e.id === barId)?.kind).toBe("handle");
+  });
+
   test("deleting a handle keeps its sets, without the handle", async () => {
     const handle = await call<Item>("POST", "/equipment", { kind: "handle", name: "Short-lived", weight: 3 });
     const w = await call<Workout>("POST", "/workouts", {
@@ -461,6 +475,11 @@ describe("sets held another way, or typed by hand", () => {
       (await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Fly", setNumber: 1, load: 18, status: "keep", equipmentId: 999999 }))
         .status,
     ).toBe(404);
+    const plate = (await call<Item[]>("GET", "/equipment")).data.find((e) => e.kind === "plate")!;
+    expect(
+      (await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Fly", setNumber: 1, load: 18, status: "keep", equipmentId: plate.id }))
+        .status,
+    ).toBe(400);
     expect(
       (await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Fly", setNumber: 1, load: 18, status: "keep", equipmentId: "x" }))
         .status,

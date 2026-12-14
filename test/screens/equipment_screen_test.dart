@@ -77,6 +77,11 @@ void main() {
     expect(find.text('Edit fixed dumbbell'), findsOneWidget);
     await tester.tap(find.byKey(const Key('equipment-delete')));
     await tester.pumpAndSettle();
+    // Asks first.
+    expect(find.text('Delete 30 lb fixed dumbbell?'), findsOneWidget);
+    expect(requests.map((r) => r.method), isNot(contains('DELETE')));
+    await tester.tap(find.byKey(const Key('equipment-delete-confirm')));
+    await tester.pumpAndSettle();
     expect(requests.map((r) => '${r.method} ${r.url.path}'), contains('DELETE /equipment/9'));
   });
 

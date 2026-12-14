@@ -114,7 +114,8 @@ Garmin and how to build it.
   handle ids it goes on, `[]` = every handle and loose - e.g. a dumbbell's
   own small plates fit only that handle) and `dumbbell` (one fixed weight,
   count). Plates are one shared pool: the barbell and the dumbbell handles
-  draw from the same plates.
+  draw from the same plates. A plate and a dumbbell of the same weight
+  stay separate pieces.
 - **A set is a build** (`holding` + handle + `pieces`), not just a number:
   `balanced` = one handle, the same plates on both ends (barbell lifts);
   `pair` = the same build in each hand (two dumbbells, or two loaded
@@ -125,7 +126,9 @@ Garmin and how to build it.
   everything (stack). Each exercise has a default `holding` and handle
   (`workout_exercises.holding`/`equipment_id`); each set log keeps the
   build it was lifted with (`set_logs.holding`/`equipment_id`/`pieces`;
-  null pieces = typed by hand, null holding = logged before builds).
+  null pieces = typed by hand, null holding = logged before builds). An
+  `equipment_id` is always a handle, and a handle in use stays one
+  (triggers in `0005_inventory.sql`).
 - **Load vs Garmin number**: a set's `load` is the build's total (one hand
   for a pair). The Garmin number is the load times `garminCount` (1 unless
   the Garmin wants both dumbbells of a pair added).
@@ -135,9 +138,11 @@ Garmin and how to build it.
   set's load (a session cut short never goes up); any `down` -> the next one
   below; otherwise the same, built as last time. Buildable = every load the
   holding/handle can make from what's owned, with the fewest pieces; steps
-  stay with the kind of piece in use (dumbbells don't turn into plates) and
-  a suggested build never mixes fixed dumbbells with plates. The next plan
-  starts held like the last set. `keep` keeps a typed weight even if it
+  stay with the kind of piece in use (dumbbells don't turn into plates; with
+  no recorded pieces, the kind that comes closest to the load) and a
+  suggested build never mixes fixed dumbbells with plates. The next plan
+  starts held like the last set; "built as last time" only if those pieces
+  are still owned. `keep` keeps a typed weight even if it
   can't be built; `up`/`down` go to the nearest buildable load beyond it.
 - **Sessions resume**: opening the same workout again within 4 hours
   (`RESUME_HOURS`, `POST /sessions`) resumes its session with the sets

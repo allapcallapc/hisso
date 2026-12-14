@@ -63,6 +63,15 @@ void main() {
       ]),
       '18 × 3 ↑ (10 + 8) · 19.5 =',
     );
+    // Any handle name is fine, '|' included.
+    const ez = Equipment(id: 3, kind: ItemKind.handle, name: 'EZ | curl', weight: 15);
+    expect(
+      describeSets(const [
+        LoggedSet(setNumber: 1, load: 25, status: SetStatus.up, equipmentId: 3, holding: Holding.balanced, pieces: [5]),
+        LoggedSet(setNumber: 2, load: 25, status: SetStatus.up, equipmentId: 3, holding: Holding.balanced, pieces: [5]),
+      ], handles: const [ez]),
+      '25 × 2 ↑ (EZ | curl + 5 each end)',
+    );
   });
 
   test('formatDate keeps the date part of a backend timestamp', () {

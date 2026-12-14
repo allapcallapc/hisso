@@ -3,7 +3,9 @@ import { describe, expect, test } from "vitest";
 import {
   buildFor,
   buildOptions,
+  canBuild,
   garminWeight,
+  kindsNear,
   kindsOf,
   loadOf,
   nextLoad,
@@ -151,5 +153,45 @@ describe("garminWeight", () => {
     expect(garminWeight(30, 2)).toBe(60);
     expect(garminWeight(72, 1)).toBe(72);
     expect(garminWeight(2.75, 2)).toBe(5.5);
+  });
+});
+
+describe("a plate and a dumbbell of the same weight", () => {
+  // A loose 10 lb plate (×2) next to the 10 lb dumbbells (×2).
+  const withPlate10 = [...items, { id: 90, kind: "plate" as const, name: "", weight: 10, count: 2, fits: [] }];
+
+  test("stay separate pieces", () => {
+    const tens = pool(withPlate10, "pair", null).filter((p) => p.weight === 10);
+    expect(tens).toEqual([
+      { weight: 10, kind: "dumbbell", uses: 1 },
+      { weight: 10, kind: "plate", uses: 1 },
+    ]);
+    // One 10 lb dumbbell per hand, never two.
+    expect(buildOptions(withPlate10, "pair", null, ["dumbbell"]).some((o) => o.pieces.join() === "10,10")).toBe(false);
+    // The plate still builds on its own.
+    expect(buildFor(buildOptions(withPlate10, "stack", null, ["plate"]), 10)).toEqual([10]);
+  });
+
+  test("a build of either kind is that kind", () => {
+    expect(kindsOf(withPlate10, "stack", null, [10]).sort()).toEqual(["dumbbell", "plate"]);
+    // Three 10s need both kinds: a mixed build (made by hand) is both.
+    expect(kindsOf(withPlate10, "stack", null, [10, 10, 10]).sort()).toEqual(["dumbbell", "plate"]);
+    expect(kindsOf(withPlate10, "stack", null, [10, 8])).toEqual(["dumbbell"]);
+  });
+});
+
+describe("builds known only by their load", () => {
+  test("step with the kind that comes closest", () => {
+    expect(kindsNear(items, "pair", null, 12)).toEqual(["dumbbell"]);
+    expect(kindsNear(items, "stack", null, 5.5)).toEqual(["plate"]);
+    expect(kindsNear(items, "stack", null, 44)).toEqual(["dumbbell"]); // 30 + 12 + 2: a tie goes to dumbbells
+    expect(kindsNear(items, "balanced", BAR, 60)).toEqual(["plate"]);
+  });
+
+  test("canBuild checks what's owned", () => {
+    expect(canBuild(items, "balanced", BAR, [44, 22])).toBe(true);
+    expect(canBuild(items, "balanced", BAR, [44, 44])).toBe(false);
+    expect(canBuild(items, "balanced", BAR, [5])).toBe(false); // a dumbbell-handle plate
+    expect(canBuild(items, "pair", DB_HANDLE, [5])).toBe(true);
   });
 });

@@ -88,17 +88,16 @@ class _ExerciseHistoryScreenState extends State<ExerciseHistoryScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
-        final (sessions, equipment) = await (
-          widget.service.getHistory(widget.exercise),
-          // Only names the handles: history shows without them.
-          widget.service.listEquipment().catchError((_) => <Equipment>[]),
-        ).wait;
+        // Only names the handles: history shows without them.
+        final equipment = widget.service.listEquipment().catchError((_) => <Equipment>[]);
+        final sessions = await widget.service.getHistory(widget.exercise);
         if (mounted) {
           setState(() {
             _sessions = sessions;
-            _handles = [for (final e in equipment) if (e.isHandle) e];
           });
         }
+        final handles = [for (final e in await equipment) if (e.isHandle) e];
+        if (mounted) setState(() => _handles = handles);
       } catch (e) {
         if (mounted) setState(() => _error = e.toString());
       }

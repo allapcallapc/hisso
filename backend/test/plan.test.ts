@@ -111,6 +111,21 @@ describe("planExercise", () => {
     expect(planned.suggestion).toMatchObject({ load: 24, garmin: 48, pieces: [5.5, 5] });
   });
 
+  test("old logs (no build) of dumbbells step with dumbbells, not plates", () => {
+    const row = { ...goblet, holding: "pair" as const, sets: 1 };
+    // 30 per hand: plates could make 30.25 (22 + 5.5 + 2.75), dumbbells 32.
+    expect(planExercise(row, items, session([1, 30, "up"])).suggestion).toMatchObject({ load: 32, pieces: [30, 2] });
+  });
+
+  test("last time's build that can't be made any more is rebuilt", () => {
+    const b = built("balanced", BAR, [44]);
+    const noBigPlates = items.filter((i) => i.weight !== 44);
+    expect(planExercise(squat, noBigPlates, session([1, 105, "keep", b])).suggestion).toMatchObject({
+      load: 105,
+      pieces: [22, 11, 5.5, 5.5],
+    });
+  });
+
   test("a handle that's gone means none", () => {
     const gone = session([1, 18, "keep", built("stack", 99, [10, 8])]);
     expect(startBuild(goblet, gone, items)).toEqual({ holding: "stack", handleId: null });

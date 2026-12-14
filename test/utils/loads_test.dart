@@ -64,8 +64,8 @@ void main() {
     expect(loadOf(items, Holding.pair, dbHandle, [5.5, 5]), 24);
     expect(loads(Holding.pair, dbHandle), [3, 8, 13, 14, 18, 19, 24, 29]);
     final pool = piecePool(items, Holding.pair, dbHandle);
-    expect(piecesLeft(pool.firstWhere((p) => p.weight == 5.5), [5.5, 5]), 0);
-    expect(piecesLeft(pool.firstWhere((p) => p.weight == 2.5), [5.5, 5]), 1);
+    expect(piecesLeft(pool, pool.firstWhere((p) => p.weight == 5.5), [5.5, 5]), 0);
+    expect(piecesLeft(pool, pool.firstWhere((p) => p.weight == 2.5), [5.5, 5]), 1);
     final pair = buildOptions(items, Holding.pair, null, kinds: {ItemKind.dumbbell});
     expect(pair.first.pieces, [2]);
     expect(pair.last.load, 70);
@@ -76,5 +76,32 @@ void main() {
     final options = buildOptions(items, Holding.pair, null, kinds: {ItemKind.dumbbell});
     expect(closestOption(options, 9)?.load, 8);
     expect(closestOption(const [], 9), isNull);
+  });
+
+  group('a plate and a dumbbell of the same weight', () {
+    // A loose 10 lb plate (x2) next to the 10 lb dumbbells (x2).
+    final withPlate10 = [...items, const Equipment(id: 90, kind: ItemKind.plate, weight: 10, count: 2)];
+
+    test('stay separate pieces', () {
+      final tens = piecePool(withPlate10, Holding.pair, null).where((p) => p.weight == 10).toList();
+      expect([for (final p in tens) (p.kind, p.uses)], [(ItemKind.dumbbell, 1), (ItemKind.plate, 1)]);
+      final pair = buildOptions(withPlate10, Holding.pair, null, kinds: {ItemKind.dumbbell});
+      expect(pair.any((o) => o.pieces.length == 2 && o.pieces.every((w) => w == 10)), isFalse);
+      expect(piecesFor(buildOptions(withPlate10, Holding.stack, null, kinds: {ItemKind.plate}), 10), [10]);
+    });
+
+    test('a build of either kind is that kind; the tray counts them together', () {
+      expect(kindsOf(withPlate10, Holding.stack, null, [10]), {ItemKind.dumbbell, ItemKind.plate});
+      expect(kindsOf(withPlate10, Holding.stack, null, [10, 8]), {ItemKind.dumbbell});
+      final pool = piecePool(withPlate10, Holding.stack, null);
+      final dumbbell10 = pool.firstWhere((p) => p.weight == 10 && p.kind == ItemKind.dumbbell);
+      expect(piecesLeft(pool, dumbbell10, [10, 10, 10]), 1);
+    });
+  });
+
+  test('a typed weight steps with the kind that comes closest', () {
+    expect(kindsNear(items, Holding.pair, null, 12), {ItemKind.dumbbell});
+    expect(kindsNear(items, Holding.stack, null, 5.5), {ItemKind.plate});
+    expect(kindsNear(items, Holding.balanced, bar, 60), {ItemKind.plate});
   });
 }

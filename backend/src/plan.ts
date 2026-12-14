@@ -4,7 +4,9 @@
 import {
   buildFor,
   buildOptions,
+  canBuild,
   garminWeight,
+  kindsNear,
   kindsOf,
   nextLoad,
   normalize,
@@ -40,8 +42,14 @@ export function planExercise(
 ): PlannedExercise {
   const { holding, handleId } = startBuild(exercise, last, items);
   const lastSet = lastSetOf(last);
-  // Step with the kind of piece used last time (dumbbells stay dumbbells).
-  const kinds = lastSet?.pieces ? kindsOf(items, holding, handleId, lastSet.pieces) : undefined;
+  // Step with the kind of piece used last time (dumbbells stay dumbbells);
+  // with no recorded build, the kind that comes closest to the weight.
+  const target = lastSet ? lastSet.load : exercise.startWeight;
+  const kinds = lastSet?.pieces?.length
+    ? kindsOf(items, holding, handleId, lastSet.pieces)
+    : target != null && target > 0
+      ? kindsNear(items, holding, handleId, target)
+      : undefined;
   const options = buildOptions(items, holding, handleId, kinds);
   const loads = options.map((o) => o.load);
 
@@ -57,12 +65,14 @@ export function planExercise(
   } else {
     load = loads[0] ?? 0;
   }
-  // Fewest pieces, but the very build of last time when it's the same load.
+  // Fewest pieces, but the very build of last time when it's the same
+  // load and can still be built from what's owned.
   const sameAsLast =
     lastSet?.pieces != null &&
     lastSet.load === load &&
     lastSet.holding === holding &&
-    lastSet.equipmentId === handleId;
+    lastSet.equipmentId === handleId &&
+    canBuild(items, holding, handleId, lastSet.pieces);
   const pieces = sameAsLast ? lastSet!.pieces : buildFor(options, load);
   return {
     ...exercise,

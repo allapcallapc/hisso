@@ -61,12 +61,16 @@ class _LoadEditorState extends State<LoadEditor> {
   SetBuild get _build => SetBuild(holding: _holding, handleId: _handleId, pieces: _pieces);
 
   /// What −/+ steps through: the kind of piece in use (dumbbells stay
-  /// dumbbells), or anything when the build is empty or typed.
+  /// dumbbells), for a typed weight the kind closest to it, or anything
+  /// when the build is empty.
   List<BuildOption> get _options {
     final pieces = _pieces;
-    final kinds = pieces == null || pieces.isEmpty
-        ? null
-        : kindsOf(_items, _holding, _handleId, pieces);
+    final typed = _typed ?? 0;
+    final kinds = pieces == null
+        ? (typed > 0 ? kindsNear(_items, _holding, _handleId, typed) : null)
+        : pieces.isEmpty
+            ? null
+            : kindsOf(_items, _holding, _handleId, pieces);
     return buildOptions(_items, _holding, _handleId, kinds: kinds);
   }
 
@@ -361,6 +365,13 @@ class _LoadEditorState extends State<LoadEditor> {
       Holding.pair => hasHandle ? 'Add to each end, both hands' : 'Add to each hand',
       Holding.stack => hasHandle ? 'Add to the end' : 'Add',
     };
+    // A weight that's both a plate and a dumbbell needs two keys.
+    String keyOf(PoolPiece piece) {
+      final weight = formatWeight(piece.weight);
+      final twin = pool.where((p) => p.weight == piece.weight).length > 1;
+      return twin && piece.kind == ItemKind.dumbbell ? 'add-dumbbell-$weight' : 'add-$weight';
+    }
+
     Widget section(String label, List<PoolPiece> pieceList) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -371,7 +382,8 @@ class _LoadEditorState extends State<LoadEditor> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final piece in pieceList) _trayChip(context, piece, pieces),
+                for (final piece in pieceList)
+                  _trayChip(context, keyOf(piece), piece, piecesLeft(pool, piece, pieces), pieces),
               ],
             ),
           ],
@@ -388,11 +400,10 @@ class _LoadEditorState extends State<LoadEditor> {
     );
   }
 
-  Widget _trayChip(BuildContext context, PoolPiece piece, List<double> pieces) {
-    final left = piecesLeft(piece, pieces);
+  Widget _trayChip(BuildContext context, String key, PoolPiece piece, int left, List<double> pieces) {
     final weight = formatWeight(piece.weight);
     return ActionChip(
-      key: _key('add-$weight'),
+      key: _key(key),
       tooltip: 'Add $weight ($left left)',
       onPressed: left > 0 ? () => _setPieces([...pieces, piece.weight]) : null,
       label: Text.rich(TextSpan(children: [

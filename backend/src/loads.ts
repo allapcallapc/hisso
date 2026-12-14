@@ -48,7 +48,7 @@ export type SetStatus = "up" | "keep" | "down";
 /** One weight of piece that can go in a build, and how many times. */
 export interface PoolPiece {
   weight: number;
-  /** "dumbbell" when any fixed dumbbell weighs this, else "plate". */
+  /** A plate and a fixed dumbbell of the same weight are separate pieces. */
   kind: "plate" | "dumbbell";
   /** How many can go in one build (each use takes `perUse` pieces). */
   uses: number;
@@ -104,33 +104,68 @@ export function pool(
 ): PoolPiece[] {
   const handle = handleOf(items, handleId);
   const per = perUse(holding, handle != null);
-  const byWeight = new Map<number, PoolPiece>();
+  const byKey = new Map<string, PoolPiece>();
   for (const item of items) {
     if (item.weight <= 0 || item.kind === "handle") continue;
     const fits = handle
       ? item.kind === "plate" && (item.fits.length === 0 || item.fits.includes(handle.id))
       : item.kind === "dumbbell" || item.fits.length === 0;
     if (!fits) continue;
-    const key = toUnits(item.weight);
-    const entry = byWeight.get(key) ?? { weight: item.weight, kind: item.kind, uses: 0 };
-    if (item.kind === "dumbbell") entry.kind = "dumbbell";
+    const key = `${item.kind}:${toUnits(item.weight)}`;
+    const entry = byKey.get(key) ?? { weight: item.weight, kind: item.kind, uses: 0 };
     entry.uses += Math.floor(item.count / per);
-    byWeight.set(key, entry);
+    byKey.set(key, entry);
   }
-  return [...byWeight.values()]
+  return [...byKey.values()]
     .filter((p) => p.uses > 0 && (!kinds || kinds.length === 0 || kinds.includes(p.kind)))
-    .sort((a, b) => b.weight - a.weight);
+    .sort((a, b) => b.weight - a.weight || (a.kind === "dumbbell" ? -1 : 1));
 }
 
-/** Which kinds of piece `pieces` are (by weight, see `pool`). */
+/** Whether `pieces` fit in `entries` (each weight no more than its uses). */
+function covers(entries: PoolPiece[], pieces: number[]): boolean {
+  const need = new Map<number, number>();
+  for (const w of pieces) need.set(toUnits(w), (need.get(toUnits(w)) ?? 0) + 1);
+  for (const [w, n] of need) {
+    const have = entries.filter((p) => toUnits(p.weight) === w).reduce((a, p) => a + p.uses, 0);
+    if (have < n) return false;
+  }
+  return true;
+}
+
+/** Whether `pieces` can still be built from what's owned, held this way. */
+export function canBuild(items: Item[], holding: Holding, handleId: number | null, pieces: number[]): boolean {
+  const norm = normalize(items, holding, handleId);
+  return covers(pool(items, norm.holding, norm.handleId), pieces);
+}
+
+/**
+ * Which kinds of piece `pieces` are: the kinds that can build them alone
+ * (a 5 can be a plate or a dumbbell), else every kind any of them is.
+ */
 export function kindsOf(items: Item[], holding: Holding, handleId: number | null, pieces: number[]): ("plate" | "dumbbell")[] {
+  if (pieces.length === 0) return [];
+  const alone = (["dumbbell", "plate"] as const).filter((k) => covers(pool(items, holding, handleId, [k]), pieces));
+  if (alone.length > 0) return [...alone];
   const all = pool(items, holding, handleId);
   const kinds = new Set<"plate" | "dumbbell">();
-  for (const w of pieces) {
-    const p = all.find((q) => toUnits(q.weight) === toUnits(w));
-    if (p) kinds.add(p.kind);
-  }
+  for (const w of pieces) for (const p of all) if (toUnits(p.weight) === toUnits(w)) kinds.add(p.kind);
   return [...kinds];
+}
+
+/**
+ * The kind of piece to step with when only a load is known (typed by
+ * hand, or logged before builds): the kind that comes closest to it,
+ * dumbbells on a tie. [] when nothing can be built.
+ */
+export function kindsNear(items: Item[], holding: Holding, handleId: number | null, load: number): ("plate" | "dumbbell")[] {
+  let best: { kind: "plate" | "dumbbell"; distance: number } | null = null;
+  for (const kind of ["dumbbell", "plate"] as const) {
+    if (pool(items, holding, handleId, [kind]).length === 0) continue;
+    const options = buildOptions(items, holding, handleId, [kind]);
+    const distance = Math.min(...options.map((o) => Math.abs(toUnits(o.load) - toUnits(load))));
+    if (!best || distance < best.distance) best = { kind, distance };
+  }
+  return best ? [best.kind] : [];
 }
 
 /** The load a build makes: one hand for a pair, everything otherwise. */

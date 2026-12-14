@@ -58,21 +58,23 @@ String describeSets(List<LoggedSet> sets, {List<Equipment> handles = const []}) 
     return null;
   }
 
-  final runs = <({String text, int count})>[];
+  final runs = <({String load, String symbol, String built, int count})>[];
   for (final set in sets) {
     final build = set.build;
     var described = build == null ? null : describeBuild(build, handle: handleFor(build.handleId));
     if (described == 'Bodyweight') described = null; // "BW" says it already
-    final text = '${formatLoad(set.load)}|${set.status.symbol}|${described ?? ''}';
-    if (runs.isNotEmpty && runs.last.text == text) {
-      runs[runs.length - 1] = (text: text, count: runs.last.count + 1);
+    final load = formatLoad(set.load);
+    final symbol = set.status.symbol;
+    final built = described ?? '';
+    final last = runs.isEmpty ? null : runs.last;
+    if (last != null && last.load == load && last.symbol == symbol && last.built == built) {
+      runs[runs.length - 1] = (load: load, symbol: symbol, built: built, count: last.count + 1);
     } else {
-      runs.add((text: text, count: 1));
+      runs.add((load: load, symbol: symbol, built: built, count: 1));
     }
   }
   return runs.map((run) {
-    final [load, symbol, built] = run.text.split('|');
     final times = run.count > 1 ? ' × ${run.count}' : '';
-    return '$load$times $symbol${built.isEmpty ? '' : ' ($built)'}';
+    return '${run.load}$times ${run.symbol}${run.built.isEmpty ? '' : ' (${run.built})'}';
   }).join(' · ');
 }
