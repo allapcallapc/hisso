@@ -117,6 +117,7 @@ class _LoadEditorState extends State<LoadEditor> {
     final norm = normalizeBuild(_items, holding, handleId);
     _holding = norm.holding;
     _handleId = norm.handleId;
+    _allKinds = false; // a new setup starts with only the kind it uses
     final closest = closestOption(buildOptions(_items, _holding, _handleId), target);
     _setPieces(closest?.pieces ?? const []);
   }

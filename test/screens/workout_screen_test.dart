@@ -75,6 +75,7 @@ void main() {
     WidgetTester tester, {
     List<Map<String, Object>> resumedSets = const [],
     ActiveWorkoutStore? activeWorkout,
+    bool resume = true,
   }) async {
     // A phone-sized screen.
     tester.view.physicalSize = const Size(390, 844);
@@ -110,6 +111,7 @@ void main() {
                   workoutId: 1,
                   keepScreenOn: false,
                   activeWorkout: activeWorkout,
+                  resume: resume,
                 ),
               )),
               child: const Text('open'),
@@ -336,6 +338,20 @@ void main() {
     expect(find.text('Set 2 of 2'), findsOneWidget);
     expect(garmin(tester), '88');
     expect(find.text('Bar + 25 + 5 each end'), findsOneWidget);
+    expect(jsonDecode(requests.first.body), {'workoutId': 1});
+
+    // The overview lists it at the weight it's at, not the suggestion.
+    await tester.tap(find.byKey(const Key('overview')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const Key('overview-0')), matching: find.text('88 · Bar + 25 + 5 each end')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a workout that is not the one left open starts a fresh session', (tester) async {
+    await pumpWorkout(tester, resume: false);
+    expect(jsonDecode(requests.first.body), {'workoutId': 1, 'fresh': true});
   });
 
   testWidgets('a set logged before builds were recorded comes back as a typed weight', (tester) async {
@@ -358,6 +374,8 @@ void main() {
     await tap(tester, 'sheet-status-down');
     expect(lastPut(), put('Squat', 1, 78, 'down', handle: 1, holding: 'balanced', pieces: [25]));
     expect(find.descendant(of: find.byKey(const Key('logged-1')), matching: find.text('78 ↓')), findsOneWidget);
+    // Fixed by hand: the Undo bar for it is gone.
+    expect(find.byKey(const Key('just-logged')), findsNothing);
 
     await tap(tester, 'logged-1');
     await tester.tap(find.text('Remove this set'));

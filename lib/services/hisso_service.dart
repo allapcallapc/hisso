@@ -126,11 +126,12 @@ class HissoService {
   // ----------------------------------------------------------------- sessions
 
   /// Starts a session of [workoutId], or resumes the one opened in the last
-  /// few hours (see the backend's RESUME_HOURS). Returns its id and the sets
-  /// already logged in it: exercise name -> set number -> set.
-  Future<({int id, Map<String, Map<int, LoggedSet>> logged})> startSession(int workoutId) async {
+  /// few hours (see the backend's RESUME_HOURS) unless [fresh]. Returns its
+  /// id and the sets already logged in it: exercise name -> set number -> set.
+  Future<({int id, Map<String, Map<int, LoggedSet>> logged})> startSession(int workoutId,
+      {bool fresh = false}) async {
     final json = await _send('POST', '/sessions', 'Could not start the workout.',
-        body: {'workoutId': workoutId}) as Map<String, dynamic>;
+        body: {'workoutId': workoutId, if (fresh) 'fresh': true}) as Map<String, dynamic>;
     final logged = <String, Map<int, LoggedSet>>{};
     for (final raw in (json['sets'] as List?) ?? const []) {
       final map = raw as Map<String, dynamic>;

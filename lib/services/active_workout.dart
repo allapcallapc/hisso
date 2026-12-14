@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Remembers, on the device, which workout is open, so coming back to the
-/// app mid-workout (Android may kill it in the background) reopens it
-/// instead of landing on Home. The backend resumes the session itself and
-/// brings back the sets already logged (see POST /sessions).
+/// Remembers, on the device, which workout is open (paused or left when
+/// Android killed the app), so Home offers to resume it. Only that workout
+/// resumes its backend session, with the sets already logged (see POST
+/// /sessions); once it's finished or ended, starting it again is fresh.
 class ActiveWorkoutStore {
   ActiveWorkoutStore({FlutterSecureStorage? storage, DateTime Function()? now})
       : _storage = storage ?? const FlutterSecureStorage(),

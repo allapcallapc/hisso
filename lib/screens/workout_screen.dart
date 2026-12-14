@@ -33,6 +33,7 @@ class WorkoutScreen extends StatefulWidget {
     required this.workoutId,
     this.keepScreenOn = true,
     this.activeWorkout,
+    this.resume = true,
   });
 
   final HissoService service;
@@ -44,6 +45,11 @@ class WorkoutScreen extends StatefulWidget {
   /// Remembers that this workout is open, so Home offers to resume it;
   /// forgotten when the workout is finished.
   final ActiveWorkoutStore? activeWorkout;
+
+  /// Picks up this workout's session from the last few hours, if any. False
+  /// when it isn't the workout left open on Home (that one was ended or
+  /// finished), so it starts afresh.
+  final bool resume;
 
   @override
   State<WorkoutScreen> createState() => _WorkoutScreenState();
@@ -105,7 +111,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       if (sessionId == null) {
         // Resumes the session if this workout was opened in the last few
         // hours, bringing back the sets already logged.
-        final started = await widget.service.startSession(widget.workoutId);
+        final started = await widget.service.startSession(widget.workoutId, fresh: !widget.resume);
         sessionId = started.id;
         _sessionId = sessionId;
         _logged.addAll(started.logged);
@@ -304,7 +310,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           ),
           TextButton(
             key: const Key('undo'),
-            onPressed: () => _undo(just.planned, just.set.setNumber),
+            onPressed: _saving ? null : () => _undo(just.planned, just.set.setNumber),
             child: const Text('Undo'),
           ),
         ],
@@ -314,7 +320,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
   /// Removes a set just logged and goes back to it.
   Future<void> _undo(PlannedExercise planned, int setNumber) async {
+    if (_saving) return;
     final name = planned.exercise.name;
+    setState(() => _saving = true);
     try {
       await widget.service.deleteSet(sessionId: _sessionId!, exerciseName: name, setNumber: setNumber);
       if (!mounted) return;
@@ -327,6 +335,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       });
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -357,6 +367,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           _exerciseIndex = _plan!.exercises.indexOf(planned);
           _setNumber = setNumber;
           _stage = _Stage.sets;
+          _justLogged = null;
         });
       } else {
         final saved = await widget.service.logSet(
@@ -367,7 +378,12 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           status: result.status!,
           build: result.value!.build,
         );
-        if (mounted) setState(() => (_logged[name] ??= {})[setNumber] = saved);
+        if (mounted) {
+          setState(() {
+            (_logged[name] ??= {})[setNumber] = saved;
+            _justLogged = null;
+          });
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -460,7 +476,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   /// with, for the overview.
   String _weightLine(int exerciseIndex) {
     final planned = _plan!.exercises[exerciseIndex];
-    final value = _valueFor(exerciseIndex, 1);
+    // Where it's at now: chosen, else the last logged set, else the suggestion.
+    final value = _valueFor(exerciseIndex, planned.exercise.sets + 1);
     final load = value.load ?? 0;
     final build = describeBuild(value.build, handle: handleOf(_plan!.equipment, value.build.handleId));
     if (load == 0 && build == 'Bodyweight') return build!;
@@ -468,9 +485,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   }
 
   /// Done with the workout: forget it's open, back to Home.
-  void _close() {
-    widget.activeWorkout?.clear();
-    Navigator.of(context).pop();
+  Future<void> _close() async {
+    await widget.activeWorkout?.clear();
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override

@@ -117,6 +117,9 @@ class _HomeScreenState extends State<HomeScreen> {
           workoutId: workoutId,
           keepScreenOn: widget.keepScreenOn,
           activeWorkout: _activeWorkout,
+          // Only the workout left open resumes; anything else (or one ended
+          // with "End it" / finished) starts a new session.
+          resume: _open?.workoutId == workoutId,
         ),
       );
 
