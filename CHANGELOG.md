@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/allapcallapc/hisso/compare/v1.0.0...v1.1.0) (2026-12-14)
+
+
+### Features
+
+* show last time set by set, next to today ([#24](https://github.com/allapcallapc/hisso/issues/24)) ([449a47b](https://github.com/allapcallapc/hisso/commit/449a47b6d42e7e5375c3f1a745d1cf0b8d04ae1f))
+
 ## [1.0.0](https://github.com/allapcallapc/hisso/compare/v0.6.0...v1.0.0) (2026-12-14)
 
 
