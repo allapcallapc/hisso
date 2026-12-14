@@ -328,21 +328,6 @@ class _LoadEditorState extends State<LoadEditor> {
             pieces: pieces,
             bothEnds: _holding != Holding.stack,
             onRemove: (i) => _setPieces([...pieces]..removeAt(i)),
-          )
-        else if (pieces.isNotEmpty)
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (i, w) in pieces.indexed)
-                InputChip(
-                  key: _key('piece-$i'),
-                  label: Text(formatWeight(w), style: const TextStyle(fontWeight: FontWeight.bold)),
-                  deleteButtonTooltipMessage: 'Remove ${formatWeight(w)}',
-                  onDeleted: () => _setPieces([...pieces]..removeAt(i)),
-                ),
-            ],
           ),
         const SizedBox(height: 6),
         Text(description,
@@ -355,21 +340,53 @@ class _LoadEditorState extends State<LoadEditor> {
     );
   }
 
+  /// Every piece the build can take, one chip each: highlighted when it's
+  /// in the build, tap to put it on or take it off.
   Widget _buildTray(BuildContext context, List<double> pieces) {
     final theme = Theme.of(context);
     final pool = piecePool(_items, _holding, _handleId);
     if (pool.isEmpty) return const SizedBox.shrink();
     final hasHandle = _handleId != null;
     final title = switch (_holding) {
-      Holding.balanced => 'Add to each end',
-      Holding.pair => hasHandle ? 'Add to each end, both hands' : 'Add to each hand',
-      Holding.stack => hasHandle ? 'Add to the end' : 'Add',
+      Holding.balanced => 'On each end',
+      Holding.pair => hasHandle ? 'On each end, both hands' : 'In each hand',
+      Holding.stack => hasHandle ? 'On the end' : 'Pieces',
     };
-    // A weight that's both a plate and a dumbbell needs two keys.
-    String keyOf(PoolPiece piece) {
+    int units(double w) => (w * 100).round();
+    // How many of each weight are in the build; a weight that's both a
+    // plate and a dumbbell fills the dumbbell chips first (pool order).
+    final inBuild = <int, int>{};
+    for (final w in pieces) {
+      inBuild[units(w)] = (inBuild[units(w)] ?? 0) + 1;
+    }
+    final shown = <int, int>{};
+    Iterable<Widget> chips(PoolPiece piece) sync* {
       final weight = formatWeight(piece.weight);
-      final twin = pool.where((p) => p.weight == piece.weight).length > 1;
-      return twin && piece.kind == ItemKind.dumbbell ? 'add-dumbbell-$weight' : 'add-$weight';
+      final twin = pool.where((p) => units(p.weight) == units(piece.weight)).length > 1;
+      final prefix = twin && piece.kind == ItemKind.dumbbell ? 'tray-dumbbell-$weight' : 'tray-$weight';
+      for (var n = 1; n <= piece.uses && n <= 10; n++) {
+        final index = shown[units(piece.weight)] ?? 0;
+        shown[units(piece.weight)] = index + 1;
+        final on = index < (inBuild[units(piece.weight)] ?? 0);
+        yield FilterChip(
+          key: _key('$prefix-$n'),
+          showCheckmark: false,
+          selected: on,
+          selectedColor: theme.colorScheme.primary,
+          tooltip: on ? 'Take off $weight' : 'Put on $weight',
+          label: Text(weight,
+              style: TextStyle(
+                  fontWeight: FontWeight.bold, color: on ? theme.colorScheme.onPrimary : null)),
+          onSelected: (_) {
+            if (on) {
+              final i = pieces.lastIndexWhere((w) => units(w) == units(piece.weight));
+              _setPieces([...pieces]..removeAt(i));
+            } else {
+              _setPieces([...pieces, piece.weight]);
+            }
+          },
+        );
+      }
     }
 
     Widget section(String label, List<PoolPiece> pieceList) => Column(
@@ -381,10 +398,7 @@ class _LoadEditorState extends State<LoadEditor> {
             Wrap(
               spacing: 6,
               runSpacing: 6,
-              children: [
-                for (final piece in pieceList)
-                  _trayChip(context, keyOf(piece), piece, piecesLeft(pool, piece, pieces), pieces),
-              ],
+              children: [for (final piece in pieceList) ...chips(piece)],
             ),
           ],
         );
@@ -397,19 +411,6 @@ class _LoadEditorState extends State<LoadEditor> {
         if (dumbbells.isNotEmpty && plates.isNotEmpty) const SizedBox(height: 10),
         if (plates.isNotEmpty) section(dumbbells.isEmpty ? title : '$title · plates', plates),
       ],
-    );
-  }
-
-  Widget _trayChip(BuildContext context, String key, PoolPiece piece, int left, List<double> pieces) {
-    final weight = formatWeight(piece.weight);
-    return ActionChip(
-      key: _key(key),
-      tooltip: 'Add $weight ($left left)',
-      onPressed: left > 0 ? () => _setPieces([...pieces, piece.weight]) : null,
-      label: Text.rich(TextSpan(children: [
-        TextSpan(text: weight, style: const TextStyle(fontWeight: FontWeight.bold)),
-        TextSpan(text: '  ×$left', style: Theme.of(context).textTheme.labelSmall),
-      ])),
     );
   }
 }

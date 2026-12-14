@@ -213,12 +213,3 @@ BuildOption? stepOption(List<BuildOption> options, double load, int direction) {
   }
   return null;
 }
-
-/// How many more of [piece] the build can take, given [pieces] in it. A
-/// weight that is both a plate and a dumbbell counts against both.
-int piecesLeft(List<PoolPiece> pool, PoolPiece piece, List<double> pieces) {
-  final w = _units(piece.weight);
-  final total = pool.where((p) => _units(p.weight) == w).fold<int>(0, (a, p) => a + p.uses);
-  final left = total - pieces.where((x) => _units(x) == w).length;
-  return left < piece.uses ? (left < 0 ? 0 : left) : piece.uses;
-}

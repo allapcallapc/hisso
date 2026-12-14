@@ -345,6 +345,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                 key: const Key('set-progress'),
                 style: theme.textTheme.titleMedium,
               ),
+              if (exercise.notes.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(exercise.notes, key: const Key('exercise-notes'), style: theme.textTheme.bodyMedium),
+              ],
               const SizedBox(height: 20),
               if (!allLogged)
                 LoadEditor(
@@ -356,10 +360,6 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   large: true,
                   onChanged: (value) => setState(() => _value = value),
                 ),
-              if (exercise.notes.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(exercise.notes, style: theme.textTheme.bodyMedium),
-              ],
               if (last != null) ...[
                 const SizedBox(height: 12),
                 Text(

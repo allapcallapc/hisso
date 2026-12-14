@@ -64,8 +64,8 @@ void main() {
     expect(loadOf(items, Holding.pair, dbHandle, [5.5, 5]), 24);
     expect(loads(Holding.pair, dbHandle), [3, 8, 13, 14, 18, 19, 24, 29]);
     final pool = piecePool(items, Holding.pair, dbHandle);
-    expect(piecesLeft(pool, pool.firstWhere((p) => p.weight == 5.5), [5.5, 5]), 0);
-    expect(piecesLeft(pool, pool.firstWhere((p) => p.weight == 2.5), [5.5, 5]), 1);
+    expect(pool.firstWhere((p) => p.weight == 5.5).uses, 1);
+    expect(pool.firstWhere((p) => p.weight == 2.5).uses, 1);
     final pair = buildOptions(items, Holding.pair, null, kinds: {ItemKind.dumbbell});
     expect(pair.first.pieces, [2]);
     expect(pair.last.load, 70);
@@ -90,12 +90,9 @@ void main() {
       expect(piecesFor(buildOptions(withPlate10, Holding.stack, null, kinds: {ItemKind.plate}), 10), [10]);
     });
 
-    test('a build of either kind is that kind; the tray counts them together', () {
+    test('a build of either kind is that kind', () {
       expect(kindsOf(withPlate10, Holding.stack, null, [10]), {ItemKind.dumbbell, ItemKind.plate});
       expect(kindsOf(withPlate10, Holding.stack, null, [10, 8]), {ItemKind.dumbbell});
-      final pool = piecePool(withPlate10, Holding.stack, null);
-      final dumbbell10 = pool.firstWhere((p) => p.weight == 10 && p.kind == ItemKind.dumbbell);
-      expect(piecesLeft(pool, dumbbell10, [10, 10, 10]), 1);
     });
   });
 

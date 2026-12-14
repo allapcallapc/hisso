@@ -135,8 +135,10 @@ void main() {
     await tap(tester, 'panel-load-up');
     expect(garmin(tester), '88');
     expect(find.text('Bar + 25 + 5 each end'), findsOneWidget);
-    // Both 25s are on the bar.
-    expect(tester.widget<ActionChip>(find.byKey(const Key('panel-add-25'))).onPressed, isNull);
+    // One chip per plate each end can take, highlighted when it's on.
+    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-25-1'))).selected, isTrue);
+    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-5-1'))).selected, isTrue);
+    expect(find.byKey(const Key('panel-tray-25-2')), findsNothing);
     await tap(tester, 'status-up');
     expect(lastPut(), put('Squat', 1, 88, 'up', handle: 1, holding: 'balanced', pieces: [25, 5]));
 
@@ -161,9 +163,30 @@ void main() {
     await tap(tester, 'panel-plate-0-r');
     expect(garmin(tester), '28');
     expect(find.text('Empty Bar'), findsOneWidget);
-    await tap(tester, 'panel-add-5');
+    await tap(tester, 'panel-tray-5-1');
     expect(garmin(tester), '38');
     expect(find.text('Bar + 5 each end'), findsOneWidget);
+  });
+
+  testWidgets('a plate chip toggles: tap to put it on, tap again to take it off', (tester) async {
+    await pumpWorkout(tester);
+
+    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-5-1'))).selected, isFalse);
+    await tap(tester, 'panel-tray-5-1');
+    expect(garmin(tester), '88');
+    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-5-1'))).selected, isTrue);
+    await tap(tester, 'panel-tray-25-1');
+    expect(garmin(tester), '38');
+    expect(find.text('Bar + 5 each end'), findsOneWidget);
+    await tap(tester, 'panel-tray-5-1');
+    expect(find.text('Empty Bar'), findsOneWidget);
+  });
+
+  testWidgets("the exercise's notes sit under its name", (tester) async {
+    await pumpWorkout(tester);
+    final notes = tester.getTopLeft(find.byKey(const Key('exercise-notes'))).dy;
+    expect(notes, lessThan(tester.getTopLeft(find.byKey(const Key('panel-garmin-weight'))).dy));
+    expect(notes, greaterThan(tester.getTopLeft(find.byKey(const Key('set-progress'))).dy));
   });
 
   testWidgets('status buttons read down, keep, up from left to right', (tester) async {
@@ -239,7 +262,7 @@ void main() {
     expect(find.text('1: BW ↑'), findsOneWidget);
 
     // Set 2 with a plate on the chest.
-    await tap(tester, 'panel-add-25');
+    await tap(tester, 'panel-tray-25-1');
     expect(garmin(tester), '25');
     // Or typed by hand; nonsense isn't accepted.
     await tap(tester, 'panel-type-weight');
@@ -257,8 +280,8 @@ void main() {
     await pumpWorkout(tester);
     await tap(tester, 'strip-2');
 
-    await tap(tester, 'panel-add-10');
-    await tap(tester, 'panel-add-12');
+    await tap(tester, 'panel-tray-10-1');
+    await tap(tester, 'panel-tray-12-1');
     expect(garmin(tester), '22');
     expect(find.text('12 + 10'), findsOneWidget);
     // −/+ step through dumbbells only (no plates): 24 = 12 + 12.
@@ -289,7 +312,7 @@ void main() {
     await pumpWorkout(tester);
     await tap(tester, 'strip-1');
 
-    await tap(tester, 'panel-add-10');
+    await tap(tester, 'panel-tray-10-1');
     expect(garmin(tester), '44');
     expect(find.text('Each hand: 12 + 10'), findsOneWidget);
 
