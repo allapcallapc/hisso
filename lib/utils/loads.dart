@@ -133,7 +133,7 @@ Set<ItemKind> kindsNear(List<Equipment> items, Holding holding, int? handleId, d
       bestDistance = distance;
     }
   }
-  return {if (best != null) best};
+  return {?best};
 }
 
 /// The load a build makes: one hand for a pair, everything otherwise.

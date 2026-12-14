@@ -168,6 +168,30 @@ void main() {
     expect(find.text('Bar + 5 each end'), findsOneWidget);
   });
 
+  testWidgets('the drawing shows what is held, every piece with its weight', (tester) async {
+    await pumpWorkout(tester);
+    // A barbell: the 25 on both ends, labelled.
+    expect(find.descendant(of: find.byKey(const Key('panel-plate-0-l')), matching: find.text('25')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('panel-plate-0-r')), matching: find.text('25')), findsOneWidget);
+
+    // A stack on the bar: everything on one end.
+    await tap(tester, 'panel-holding-stack');
+    expect(find.byKey(const Key('panel-plate-0-l')), findsNothing);
+    expect(find.byKey(const Key('panel-plate-1-r')), findsOneWidget);
+    expect(find.byKey(const Key('panel-plate-handle')), findsOneWidget);
+
+    // A pair on handles: two of them.
+    await tap(tester, 'panel-holding-pair');
+    expect(find.byKey(const Key('panel-plate-handle')), findsOneWidget);
+    expect(find.byKey(const Key('panel-plate2-handle')), findsOneWidget);
+
+    // No handle: the pieces themselves; tapping one takes it off.
+    await tap(tester, 'strip-1');
+    expect(find.descendant(of: find.byKey(const Key('panel-piece-0')), matching: find.text('12')), findsOneWidget);
+    await tap(tester, 'panel-piece-0');
+    expect(find.byKey(const Key('panel-piece-0')), findsNothing);
+  });
+
   testWidgets('a plate chip toggles: tap to put it on, tap again to take it off', (tester) async {
     await pumpWorkout(tester);
 

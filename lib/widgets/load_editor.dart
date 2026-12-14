@@ -316,26 +316,48 @@ class _LoadEditorState extends State<LoadEditor> {
     );
   }
 
+  /// Without a handle, which pieces are fixed dumbbells: a weight that's
+  /// both counts as dumbbells first, as the tray does.
+  List<bool> _dumbbellFlags(List<double> pieces) {
+    if (_handleId != null) return [for (final _ in pieces) false];
+    final pool = piecePool(_items, _holding, null);
+    int units(double w) => (w * 100).round();
+    final seen = <int, int>{};
+    return [
+      for (final w in pieces)
+        () {
+          final n = seen[units(w)] ?? 0;
+          seen[units(w)] = n + 1;
+          final dumbbells = pool
+              .where((p) => p.kind == ItemKind.dumbbell && units(p.weight) == units(w))
+              .fold<int>(0, (a, p) => a + p.uses);
+          return n < dumbbells;
+        }(),
+    ];
+  }
+
   Widget _buildPieces(BuildContext context, List<double> pieces) {
     final theme = Theme.of(context);
     final handle = _handle;
     final description = describeBuild(_build, handle: handle) ?? '';
     return Column(
       children: [
-        if (handle != null)
-          _BarView(
-            keyPrefix: widget.keyPrefix,
-            pieces: pieces,
-            bothEnds: _holding != Holding.stack,
-            onRemove: (i) => _setPieces([...pieces]..removeAt(i)),
-          ),
+        _BuildView(
+          keyPrefix: widget.keyPrefix,
+          holding: _holding,
+          hasHandle: handle != null,
+          pieces: pieces,
+          isDumbbell: _dumbbellFlags(pieces),
+          onRemove: (i) => _setPieces([...pieces]..removeAt(i)),
+        ),
         const SizedBox(height: 6),
         Text(description,
             key: _key('build'),
             textAlign: TextAlign.center,
             style: widget.large ? theme.textTheme.titleMedium : theme.textTheme.bodyLarge),
-        if (handle != null && pieces.isNotEmpty)
-          Text('Tap a plate to take it off', style: theme.textTheme.bodySmall),
+        if (pieces.isNotEmpty)
+          Text(handle != null ? 'Tap a plate to take it off' : 'Tap one to take it off',
+              style: theme.textTheme.bodySmall),
       ],
     );
   }
@@ -415,63 +437,209 @@ class _LoadEditorState extends State<LoadEditor> {
   }
 }
 
-/// A handle with its plates drawn to scale-ish: on both ends (balanced, a
-/// pair) or one end (a stack). Tapping a plate takes it off.
-class _BarView extends StatelessWidget {
-  const _BarView({
+/// The build drawn as it's held, every piece labelled with its weight:
+/// a barbell (balanced), two loaded dumbbell handles (a pair on handles),
+/// one handle loaded on one end (a stack on a handle), or the loose pieces
+/// themselves - dumbbells and plates (no handle). Tapping a piece takes it
+/// off.
+class _BuildView extends StatelessWidget {
+  const _BuildView({
     required this.keyPrefix,
+    required this.holding,
+    required this.hasHandle,
     required this.pieces,
-    required this.bothEnds,
+    required this.isDumbbell,
     required this.onRemove,
   });
 
   final String keyPrefix;
+  final Holding holding;
+  final bool hasHandle;
 
-  /// One end's plates, heaviest (innermost) first.
+  /// One end's (or one hand's, or everything's) pieces, heaviest first.
   final List<double> pieces;
-  final bool bothEnds;
+
+  /// Without a handle: whether each piece is a fixed dumbbell (else a plate).
+  final List<bool> isDumbbell;
   final void Function(int index) onRemove;
 
-  @override
-  Widget build(BuildContext context) {
+  double get _heaviest => pieces.isEmpty ? 1.0 : pieces.reduce(math.max);
+
+  /// A plate on a handle, its weight on it.
+  Widget _plate(BuildContext context, int i, String key, double width, double maxHeight) {
     final scheme = Theme.of(context).colorScheme;
-    final heaviest = pieces.isEmpty ? 1.0 : pieces.reduce(math.max);
-    Widget plate(int i, String side) {
-      final w = pieces[i];
-      final height = 24 + 50 * math.sqrt(w / heaviest);
-      return Semantics(
-        button: true,
-        label: 'Remove ${formatWeight(w)}',
-        child: GestureDetector(
-          key: Key('$keyPrefix-plate-$i-$side'),
-          onTap: () => onRemove(i),
+    final w = pieces[i];
+    final even = i.isEven;
+    return Semantics(
+      button: true,
+      label: 'Remove ${formatWeight(w)}',
+      child: GestureDetector(
+        key: Key('$keyPrefix-$key'),
+        onTap: () => onRemove(i),
+        child: Container(
+          width: width,
+          height: maxHeight * (0.4 + 0.6 * math.sqrt(w / _heaviest)),
+          margin: const EdgeInsets.symmetric(horizontal: 1),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: even ? scheme.primary : scheme.secondary,
+            borderRadius: BorderRadius.circular(3),
+          ),
+          child: RotatedBox(
+            quarterTurns: width < 24 ? 3 : 0,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Text(formatWeight(w),
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: even ? scheme.onPrimary : scheme.onSecondary)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _steel(BuildContext context, {double? width, double height = 8}) =>
+      Container(width: width, height: height, color: Theme.of(context).colorScheme.onSurfaceVariant);
+
+  /// A short dumbbell handle with its plates: both ends, or (a stack) all on one.
+  Widget _dumbbell(BuildContext context, String key, {required bool bothEnds, required double plateWidth}) {
+    final indexes = List.generate(pieces.length, (i) => i);
+    return Row(
+      key: Key('$keyPrefix-$key-handle'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (bothEnds) ...[
+          _steel(context, width: 6, height: 10),
+          for (final i in indexes.reversed) _plate(context, i, '$key-$i-l', plateWidth, 64),
+        ],
+        _steel(context, width: 40, height: 10),
+        for (final i in indexes) _plate(context, i, '$key-$i-r', plateWidth, 64),
+        _steel(context, width: 6, height: 10),
+      ],
+    );
+  }
+
+  /// A loose piece: a fixed dumbbell, or a plate held as is.
+  Widget _loose(BuildContext context, int i) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final w = pieces[i];
+    final scale = 0.6 + 0.4 * math.sqrt(w / _heaviest);
+    final label = Text(formatWeight(w),
+        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold));
+    final Widget shape;
+    if (isDumbbell[i]) {
+      final bell = Container(
+        width: 12,
+        height: 40 * scale,
+        decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(3)),
+      );
+      shape = Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          height: 40,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            bell,
+            _steel(context, width: 22, height: 7),
+            bell,
+          ]),
+        ),
+        const SizedBox(height: 2),
+        label,
+      ]);
+    } else {
+      final size = 56 * scale;
+      shape = SizedBox(
+        height: 62,
+        child: Center(
           child: Container(
-            width: 18,
-            height: height,
-            margin: const EdgeInsets.symmetric(horizontal: 1),
+            width: size,
+            height: size,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: i.isEven ? scheme.primary : scheme.secondary,
-              borderRadius: BorderRadius.circular(3),
+              color: scheme.secondary,
+              shape: BoxShape.circle,
+              border: Border.all(color: scheme.onSecondary.withValues(alpha: 0.4), width: 2),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Text(formatWeight(w),
+                    style: TextStyle(fontWeight: FontWeight.bold, color: scheme.onSecondary)),
+              ),
             ),
           ),
         ),
       );
     }
-
-    final sleeve = Container(width: 8, height: 12, color: scheme.onSurfaceVariant);
-    final bar = Expanded(child: Container(height: 8, color: scheme.onSurfaceVariant));
-    final indexes = List.generate(pieces.length, (i) => i);
-    return SizedBox(
-      height: 80,
-      child: Row(
-        children: [
-          sleeve,
-          if (bothEnds) for (final i in indexes.reversed) plate(i, 'l'),
-          bar,
-          for (final i in indexes) plate(i, 'r'),
-          sleeve,
-        ],
+    return Semantics(
+      button: true,
+      label: 'Remove ${formatWeight(w)}',
+      child: InkWell(
+        key: Key('$keyPrefix-piece-$i'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => onRemove(i),
+        child: Padding(padding: const EdgeInsets.all(4), child: shape),
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hasHandle) {
+      if (pieces.isEmpty) return const SizedBox.shrink();
+      return Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 6,
+        runSpacing: 6,
+        children: [for (var i = 0; i < pieces.length; i++) _loose(context, i)],
+      );
+    }
+    return LayoutBuilder(builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final n = math.max(pieces.length, 1);
+      double fit(double room, int count) => (room / count - 2).clamp(14.0, 30.0);
+      switch (holding) {
+        case Holding.balanced:
+          // A barbell: plates on both ends of a long bar.
+          final plateWidth = fit(width - 16 - 60, 2 * n);
+          final indexes = List.generate(pieces.length, (i) => i);
+          return SizedBox(
+            height: 84,
+            child: Row(children: [
+              _steel(context, width: 8, height: 12),
+              for (final i in indexes.reversed) _plate(context, i, 'plate-$i-l', plateWidth, 80),
+              Expanded(child: _steel(context)),
+              for (final i in indexes) _plate(context, i, 'plate-$i-r', plateWidth, 80),
+              _steel(context, width: 8, height: 12),
+            ]),
+          );
+        case Holding.pair:
+          // One loaded dumbbell in each hand.
+          final plateWidth = fit((width - 2 * 52 - 24) / 2, 2 * n);
+          return SizedBox(
+            height: 68,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              _dumbbell(context, 'plate', bothEnds: true, plateWidth: plateWidth),
+              const SizedBox(width: 24),
+              _dumbbell(context, 'plate2', bothEnds: true, plateWidth: plateWidth),
+            ]),
+          );
+        case Holding.stack:
+          // One handle, everything on one end.
+          final plateWidth = fit(width - 52, n);
+          return SizedBox(
+            height: 68,
+            child: Center(child: _dumbbell(context, 'plate', bothEnds: false, plateWidth: plateWidth)),
+          );
+      }
+    });
   }
 }
