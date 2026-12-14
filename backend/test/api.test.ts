@@ -372,6 +372,15 @@ describe("workouts, sessions and plans", () => {
     expect(again.data.sets[1]).toMatchObject({ holding: "balanced", pieces: [25] });
   });
 
+  test("a fresh session never resumes the last one", async () => {
+    const fresh = await call<{ id: number; sets: unknown[] }>("POST", "/sessions", {
+      workoutId: workout.id,
+      fresh: true,
+    });
+    expect(fresh.status).toBe(201);
+    expect(fresh.data.sets).toEqual([]);
+  });
+
   test("deletes a logged set", async () => {
     const sid = (await call<{ id: number }>("POST", "/sessions", { workoutId: workout.id })).data.id;
     await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Plank", setNumber: 1, load: 0, status: "keep" });

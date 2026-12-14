@@ -116,22 +116,49 @@ void main() {
     expect(connection.isConnected, isFalse);
   });
 
-  testWidgets('relaunching mid-workout reopens that workout; backing out forgets it', (tester) async {
+  testWidgets('a workout left open shows on Home: Resume reopens it, backing out keeps it', (tester) async {
     await ActiveWorkoutStore().save(1);
     await pumpHome(
       tester,
       (r) => r.url.path == '/sessions'
           ? http.Response(jsonEncode({'id': 5}), 200)
           : r.url.path == '/workouts/1/plan'
-              ? http.Response(jsonEncode(planJson(name: 'Upper B')), 200)
+              ? http.Response(jsonEncode(planJson(name: 'Upper A')), 200)
               : backend(r),
     );
 
+    // Launching never jumps into the workout by itself; the open one takes the next one's place.
+    expect(find.byKey(const Key('panel-garmin-weight')), findsNothing);
+    expect(find.text('Next workout'), findsNothing);
+    final card = find.byKey(const Key('open-workout'));
+    expect(card, findsOneWidget);
+    expect(find.descendant(of: card, matching: find.textContaining('In progress')), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text('Upper A')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('resume')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('panel-garmin-weight')), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(await ActiveWorkoutStore().load(), 1);
+    expect(find.byKey(const Key('open-workout')), findsOneWidget);
+  });
+
+  testWidgets('End it forgets the open workout', (tester) async {
+    await ActiveWorkoutStore().save(1);
+    await pumpHome(tester, backend);
+
+    await tester.tap(find.byKey(const Key('end-workout')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-workout')), findsNothing);
     expect(find.text('Next workout'), findsOneWidget);
     expect(await ActiveWorkoutStore().load(), isNull);
+  });
+
+  testWidgets('a stored workout that no longer exists is not shown', (tester) async {
+    await ActiveWorkoutStore().save(9);
+    await pumpHome(tester, backend);
+    expect(find.byKey(const Key('open-workout')), findsNothing);
   });
 }

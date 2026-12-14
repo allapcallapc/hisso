@@ -42,21 +42,22 @@ void main() {
         'pieces': pieces,
       };
 
-  String garmin(WidgetTester tester) =>
-      tester.widget<Text>(find.byKey(const Key('panel-garmin-weight'))).data!;
+  /// The number to type on the Garmin: in Load it's editor, or big on a set.
+  String garmin(WidgetTester tester) {
+    final editor = find.byKey(const Key('panel-garmin-weight'));
+    return tester
+        .widget<Text>(editor.evaluate().isNotEmpty ? editor : find.byKey(const Key('garmin-weight')))
+        .data!;
+  }
 
-  /// The workout panel is a lazy list: scroll it until [finder] is built.
+  /// Load it is a lazy list: scroll it until [finder] is built.
   Future<void> scrollTo(WidgetTester tester, Finder finder) async {
     await tester.scrollUntilVisible(finder, 100,
-        scrollable: find.descendant(of: find.byKey(const Key('panel-list')), matching: find.byType(Scrollable)).first);
+        scrollable: find.descendant(of: find.byKey(const Key('load-list')), matching: find.byType(Scrollable)).first);
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
-    if (key.startsWith('strip-')) {
-      // The exercise strip scrolls sideways.
-      await tester.scrollUntilVisible(find.byKey(Key(key)).hitTestable(), 100,
-          scrollable: find.ancestor(of: find.byKey(const Key('strip-0')), matching: find.byType(Scrollable)));
-    } else if (find.byKey(Key(key)).evaluate().isEmpty) {
+    if (find.byKey(Key(key)).evaluate().isEmpty && find.byKey(const Key('load-list')).evaluate().isNotEmpty) {
       await scrollTo(tester, find.byKey(Key(key)));
     }
     await tester.ensureVisible(find.byKey(Key(key)));
@@ -64,10 +65,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Opens the overview ("1 / 3 ...") and taps [key] in it.
+  Future<void> overview(WidgetTester tester, String key) async {
+    await tap(tester, 'overview');
+    await tap(tester, key);
+  }
+
   Future<void> pumpWorkout(
     WidgetTester tester, {
     List<Map<String, Object>> resumedSets = const [],
     ActiveWorkoutStore? activeWorkout,
+    bool resume = true,
   }) async {
     // A phone-sized screen.
     tester.view.physicalSize = const Size(390, 844);
@@ -103,6 +111,7 @@ void main() {
                   workoutId: 1,
                   keepScreenOn: false,
                   activeWorkout: activeWorkout,
+                  resume: resume,
                 ),
               )),
               child: const Text('open'),
@@ -115,114 +124,205 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('starts on the first set with its Garmin number and build', (tester) async {
+  testWidgets('an exercise starts with Load it: its target, notes, last time and weight', (tester) async {
     await pumpWorkout(tester);
 
-    expect(requests.map((r) => '${r.method} ${r.url.path}'), ['POST /sessions', 'GET /workouts/1/plan']);
-    expect(requests[1].url.queryParameters['session'], '5');
-    expect(find.text('Squat'), findsWidgets);
-    expect(find.text('Set 1 of 2 · 8-12'), findsOneWidget);
+    expect(find.text('1 / 3  Squat'), findsOneWidget);
+    expect(find.text('2 sets · 8-12 reps'), findsOneWidget);
+    expect(find.text('Slow down'), findsOneWidget);
+    expect(find.text('Last (${formatDate('2026-11-28 12:00:00')}): 78 = (Bar + 25 each end)'), findsOneWidget);
     expect(garmin(tester), '78');
     expect(find.text('Bar + 25 each end'), findsOneWidget);
-    expect(find.text('Handle: Bar'), findsOneWidget);
-    expect(find.text('Last (${formatDate('2026-11-28 12:00:00')}): 78 = (Bar + 25 each end)'), findsOneWidget);
-    expect(find.byKey(const Key('strip-2')), findsOneWidget);
+    expect(find.text('Balanced · Bar'), findsOneWidget);
+    expect(find.text('Loaded · start set 1'), findsOneWidget);
   });
 
-  testWidgets('a status tap logs the set with its build and moves on', (tester) async {
+  testWidgets('a set: the big number, then down / keep / up logs it and moves on, with Undo', (tester) async {
     await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
 
+    expect(find.text('Set 1 of 2'), findsOneWidget);
+    expect(garmin(tester), '78');
+    expect(find.text('Bar + 25 each end'), findsOneWidget);
+    await tap(tester, 'status-up');
+    expect(lastPut(), put('Squat', 1, 78, 'up', handle: 1, holding: 'balanced', pieces: [25]));
+
+    // The next set, same weight; the logged one can be undone.
+    expect(find.text('Set 2 of 2'), findsOneWidget);
+    expect(find.text('Set 1 logged: 78 ↑'), findsOneWidget);
+    expect(find.byKey(const Key('logged-1')), findsOneWidget);
+    await tap(tester, 'undo');
+    expect(requests.last.method, 'DELETE');
+    expect(find.text('Set 1 of 2'), findsOneWidget);
+    expect(find.byKey(const Key('logged-1')), findsNothing);
+  });
+
+  testWidgets('Change weight goes back to Load it; the new weight sticks for the next sets', (tester) async {
+    await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-keep');
+
+    await tap(tester, 'change-weight');
     await tap(tester, 'panel-load-up');
     expect(garmin(tester), '88');
-    expect(find.text('Bar + 25 + 5 each end'), findsOneWidget);
-    // One chip per plate each end can take, highlighted when it's on.
-    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-25-1'))).selected, isTrue);
-    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-5-1'))).selected, isTrue);
-    expect(find.byKey(const Key('panel-tray-25-2')), findsNothing);
-    await tap(tester, 'status-up');
-    expect(lastPut(), put('Squat', 1, 88, 'up', handle: 1, holding: 'balanced', pieces: [25, 5]));
-
-    // Set 2 of the same exercise, same build.
-    expect(find.text('Set 2 of 2 · 8-12'), findsOneWidget);
+    expect(find.text('Loaded · start set 2'), findsOneWidget);
+    await tap(tester, 'start-sets');
     expect(garmin(tester), '88');
-    await scrollTo(tester, find.text('1: 88 ↑ (Bar + 25 + 5 each end)'));
-    expect(find.text('1: 88 ↑ (Bar + 25 + 5 each end)'), findsOneWidget);
     await tap(tester, 'status-keep');
     expect(lastPut(), put('Squat', 2, 88, 'keep', handle: 1, holding: 'balanced', pieces: [25, 5]));
+  });
 
-    // Then the next exercise, at its own suggestion: one hand, x2 on the Garmin.
-    expect(find.text('Set 1 of 1 · 10'), findsOneWidget);
+  testWidgets('after the last set: what was done, then the next exercise to get ready', (tester) async {
+    await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-up');
+    await tap(tester, 'status-up');
+
+    expect(find.descendant(of: find.byKey(const Key('finished-card')), matching: find.text('78 × 2 ↑ (Bar + 25 each end)')),
+        findsOneWidget);
+    expect(find.text('Next time: heavier'), findsOneWidget);
+    expect(find.text('Curl'), findsWidgets);
     expect(garmin(tester), '24');
     expect(find.text('on Garmin (12 each hand)'), findsOneWidget);
     expect(find.text('Each hand: 12'), findsOneWidget);
+
+    await tap(tester, 'ready');
+    expect(find.text('Set 1 of 1'), findsOneWidget);
+    await tap(tester, 'status-keep');
+    expect(lastPut(), put('Curl', 1, 12, 'keep', holding: 'pair', pieces: [12]));
   });
 
-  testWidgets('tapping a plate on the bar takes it off, the tray puts it back', (tester) async {
+  testWidgets('or change the next exercise\'s weight first: a pair, then a typed weight', (tester) async {
     await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-keep');
+    await tap(tester, 'status-keep');
 
-    await tap(tester, 'panel-plate-0-r');
-    expect(garmin(tester), '28');
-    expect(find.text('Empty Bar'), findsOneWidget);
-    await tap(tester, 'panel-tray-5-1');
-    expect(garmin(tester), '38');
-    expect(find.text('Bar + 5 each end'), findsOneWidget);
+    await tap(tester, 'change-first');
+    await tap(tester, 'panel-tray-10-1');
+    expect(garmin(tester), '44');
+    expect(find.text('Each hand: 12 + 10'), findsOneWidget);
+    await tap(tester, 'panel-type-weight');
+    await tester.enterText(find.byKey(const Key('panel-load-field')), '18');
+    await tester.pump();
+    expect(find.text('36 on Garmin'), findsOneWidget);
+    await tap(tester, 'start-sets');
+    expect(garmin(tester), '36');
+    await tap(tester, 'status-keep');
+    expect(lastPut(), put('Curl', 1, 18, 'keep', holding: 'pair'));
   });
 
-  testWidgets('the drawing shows what is held, every piece with its weight', (tester) async {
-    await pumpWorkout(tester);
-    // A barbell: the 25 on both ends, labelled.
-    expect(find.descendant(of: find.byKey(const Key('panel-plate-0-l')), matching: find.text('25')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('panel-plate-0-r')), matching: find.text('25')), findsOneWidget);
-
-    // A stack on the bar: everything on one end.
-    await tap(tester, 'panel-holding-stack');
-    expect(find.byKey(const Key('panel-plate-0-l')), findsNothing);
-    expect(find.byKey(const Key('panel-plate-1-r')), findsOneWidget);
-    expect(find.byKey(const Key('panel-plate-handle')), findsOneWidget);
-
-    // A pair on handles: two of them.
-    await tap(tester, 'panel-holding-pair');
-    expect(find.byKey(const Key('panel-plate-handle')), findsOneWidget);
-    expect(find.byKey(const Key('panel-plate2-handle')), findsOneWidget);
-
-    // No handle: the pieces themselves; tapping one takes it off.
-    await tap(tester, 'strip-1');
-    expect(find.descendant(of: find.byKey(const Key('panel-piece-0')), matching: find.text('12')), findsOneWidget);
-    await tap(tester, 'panel-piece-0');
-    expect(find.byKey(const Key('panel-piece-0')), findsNothing);
-  });
-
-  testWidgets('a plate chip toggles: tap to put it on, tap again to take it off', (tester) async {
+  testWidgets('Load it: tap a plate chip to put it on or take it off', (tester) async {
     await pumpWorkout(tester);
 
-    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-5-1'))).selected, isFalse);
+    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-25-1'))).selected, isTrue);
+    expect(find.byKey(const Key('panel-tray-25-2')), findsNothing);
     await tap(tester, 'panel-tray-5-1');
     expect(garmin(tester), '88');
-    expect(tester.widget<FilterChip>(find.byKey(const Key('panel-tray-5-1'))).selected, isTrue);
     await tap(tester, 'panel-tray-25-1');
-    expect(garmin(tester), '38');
     expect(find.text('Bar + 5 each end'), findsOneWidget);
-    await tap(tester, 'panel-tray-5-1');
+    await tap(tester, 'panel-plate-0-r');
     expect(find.text('Empty Bar'), findsOneWidget);
   });
 
-  testWidgets("the exercise's notes sit under its name", (tester) async {
-    await pumpWorkout(tester);
-    final notes = tester.getTopLeft(find.byKey(const Key('exercise-notes'))).dy;
-    expect(notes, lessThan(tester.getTopLeft(find.byKey(const Key('panel-garmin-weight'))).dy));
-    expect(notes, greaterThan(tester.getTopLeft(find.byKey(const Key('set-progress'))).dy));
-  });
-
-  testWidgets('status buttons read down, keep, up from left to right', (tester) async {
+  testWidgets('how it\'s held is one line; it opens a sheet to change it', (tester) async {
     await pumpWorkout(tester);
 
-    final down = tester.getCenter(find.byKey(const Key('status-down'))).dx;
-    final keep = tester.getCenter(find.byKey(const Key('status-keep'))).dx;
-    final up = tester.getCenter(find.byKey(const Key('status-up'))).dx;
-    expect(down < keep && keep < up, isTrue);
+    await tap(tester, 'panel-setup');
+    await tap(tester, 'panel-holding-stack');
+    await tap(tester, 'panel-setup-done');
+    expect(find.text('One stack · Bar'), findsOneWidget);
+    expect(garmin(tester), '78');
+    expect(find.text('Bar + 25 + 25 on one end'), findsOneWidget);
+    expect(find.byKey(const Key('panel-plate-handle')), findsOneWidget);
+
+    await tap(tester, 'panel-setup');
+    await tap(tester, 'panel-holding-pair');
+    expect(find.byKey(const Key('panel-plate2-handle')), findsOneWidget);
+    await tap(tester, 'handle-option-none');
+    await tap(tester, 'panel-setup-done');
+    expect(find.text('Pair · no handle'), findsOneWidget);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-keep');
+    final logged = lastPut();
+    expect((logged['equipmentId'], logged['holding']), (null, 'pair'));
   });
 
-  testWidgets('a resumed session picks up at the next set, built the same', (tester) async {
+  testWidgets('without a handle, only the kind of piece in the build; "+ plates" shows the rest', (tester) async {
+    await pumpWorkout(tester);
+    await overview(tester, 'overview-2');
+
+    expect(find.text('Air Squat'), findsWidgets);
+    expect(find.text('bodyweight only'), findsOneWidget);
+    // Empty: everything is offered.
+    expect(find.byKey(const Key('panel-tray-25-1')), findsOneWidget);
+    await tap(tester, 'panel-tray-10-1');
+    await tap(tester, 'panel-tray-12-1');
+    expect(find.text('12 + 10'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('panel-piece-0')), matching: find.text('12')), findsOneWidget);
+    expect(find.byKey(const Key('panel-tray-25-1')), findsNothing);
+    await tap(tester, 'panel-more-kinds');
+    expect(find.byKey(const Key('panel-tray-25-1')), findsOneWidget);
+    // −/+ still step through dumbbells only: 24 = 12 + 12.
+    await tap(tester, 'panel-load-up');
+    expect(find.text('12 + 12'), findsOneWidget);
+  });
+
+  testWidgets('the overview jumps around; Finish shows the summary, Done forgets the workout', (tester) async {
+    final active = ActiveWorkoutStore();
+    await pumpWorkout(tester, activeWorkout: active);
+    expect(await active.load(), 1);
+
+    await tap(tester, 'overview');
+    expect(find.text('0 of 5 sets'), findsOneWidget);
+    expect(find.text('78 · Bar + 25 each end'), findsOneWidget);
+    await tap(tester, 'overview-1');
+    expect(find.text('2 / 3  Curl'), findsOneWidget);
+
+    await overview(tester, 'finish');
+    expect(find.text('Upper A done'), findsOneWidget);
+    expect(find.text('0 of 5 sets logged'), findsOneWidget);
+    await tap(tester, 'keep-going');
+    expect(find.text('1 / 3  Squat'), findsOneWidget);
+
+    await overview(tester, 'finish');
+    await tap(tester, 'done');
+    expect(find.text('open'), findsOneWidget);
+    expect(await active.load(), isNull);
+  });
+
+  testWidgets('logging every set ends on the summary', (tester) async {
+    await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-keep');
+    await tap(tester, 'status-keep');
+    await tap(tester, 'ready');
+    await tap(tester, 'status-keep');
+    await tap(tester, 'ready');
+    await tap(tester, 'status-up');
+    await tap(tester, 'status-up');
+
+    expect(find.text('Upper A done'), findsOneWidget);
+    expect(find.text('5 of 5 sets logged'), findsOneWidget);
+    expect(find.text('BW × 2 ↑'), findsOneWidget);
+    expect(find.byKey(const Key('keep-going')), findsNothing);
+  });
+
+  testWidgets('pausing (or backing out) keeps the workout open for Home to resume', (tester) async {
+    final active = ActiveWorkoutStore();
+    await pumpWorkout(tester, activeWorkout: active);
+    await overview(tester, 'pause');
+    expect(find.text('open'), findsOneWidget);
+    expect(await active.load(), 1);
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(await active.load(), 1);
+  });
+
+  testWidgets('a resumed session goes straight to the next set, at the last weight', (tester) async {
     await pumpWorkout(tester, resumedSets: [
       {
         'exerciseName': 'Squat',
@@ -235,142 +335,62 @@ void main() {
       },
     ]);
 
-    expect(find.text('Set 2 of 2 · 8-12'), findsOneWidget);
+    expect(find.text('Set 2 of 2'), findsOneWidget);
     expect(garmin(tester), '88');
     expect(find.text('Bar + 25 + 5 each end'), findsOneWidget);
+    expect(jsonDecode(requests.first.body), {'workoutId': 1});
+
+    // The overview lists it at the weight it's at, not the suggestion.
+    await tester.tap(find.byKey(const Key('overview')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const Key('overview-0')), matching: find.text('88 · Bar + 25 + 5 each end')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a workout that is not the one left open starts a fresh session', (tester) async {
+    await pumpWorkout(tester, resume: false);
+    expect(jsonDecode(requests.first.body), {'workoutId': 1, 'fresh': true});
   });
 
   testWidgets('a set logged before builds were recorded comes back as a typed weight', (tester) async {
     await pumpWorkout(tester, resumedSets: [
-      {'exerciseName': 'Squat', 'setNumber': 1, 'load': 61, 'status': 'keep'},
+      {'exerciseName': 'Squat', 'setNumber': 1, 'load': 80, 'status': 'keep', 'equipmentId': 1},
     ]);
 
-    expect(tester.widget<TextField>(find.byKey(const Key('panel-load-field'))).controller?.text, '61');
-    await tap(tester, 'panel-use-pieces');
-    expect(garmin(tester), '78');
-  });
-
-  testWidgets('the strip jumps to another exercise', (tester) async {
-    await pumpWorkout(tester);
-
-    await tap(tester, 'strip-1');
-    expect(find.text('Set 1 of 1 · 10'), findsOneWidget);
+    expect(garmin(tester), '80');
+    expect(find.byKey(const Key('build')), findsNothing);
+    await tap(tester, 'change-weight');
+    expect(find.byKey(const Key('panel-load-field')), findsOneWidget);
   });
 
   testWidgets('a logged set can be fixed, or removed to redo it', (tester) async {
     await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
     await tap(tester, 'status-up');
 
-    // Fix: wrong status.
     await tap(tester, 'logged-1');
     await tap(tester, 'sheet-status-down');
     expect(lastPut(), put('Squat', 1, 78, 'down', handle: 1, holding: 'balanced', pieces: [25]));
-    expect(find.text('1: 78 ↓ (Bar + 25 each end)'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('logged-1')), matching: find.text('78 ↓')), findsOneWidget);
+    // Fixed by hand: the Undo bar for it is gone.
+    expect(find.byKey(const Key('just-logged')), findsNothing);
 
-    // Remove: that set is next again.
     await tap(tester, 'logged-1');
     await tester.tap(find.text('Remove this set'));
     await tester.pumpAndSettle();
     expect(requests.last.method, 'DELETE');
-    expect(find.text('Set 1 of 2 · 8-12'), findsOneWidget);
+    expect(find.text('Set 1 of 2'), findsOneWidget);
   });
 
-  testWidgets('bodyweight is an empty stack; a plate held, or a typed weight, adds to it', (tester) async {
+  testWidgets('status buttons read down, keep, up from left to right', (tester) async {
     await pumpWorkout(tester);
-    await tap(tester, 'strip-2');
+    await tap(tester, 'start-sets');
 
-    expect(garmin(tester), '0');
-    expect(find.text('bodyweight only'), findsOneWidget);
-    await tap(tester, 'status-up');
-    expect(lastPut(), put('Air Squat', 1, 0, 'up', holding: 'stack', pieces: []));
-    expect(find.text('1: BW ↑'), findsOneWidget);
-
-    // Set 2 with a plate on the chest.
-    await tap(tester, 'panel-tray-25-1');
-    expect(garmin(tester), '25');
-    // Or typed by hand; nonsense isn't accepted.
-    await tap(tester, 'panel-type-weight');
-    await tester.enterText(find.byKey(const Key('panel-load-field')), 'abc');
-    await tester.pump();
-    expect(find.text('Enter a weight in lb'), findsOneWidget);
-    expect(tester.widget<OutlinedButton>(find.byKey(const Key('status-keep'))).onPressed, isNull);
-    await tester.enterText(find.byKey(const Key('panel-load-field')), '11');
-    await tester.pump();
-    await tap(tester, 'status-keep');
-    expect(lastPut(), put('Air Squat', 2, 11, 'keep', holding: 'stack'));
-  });
-
-  testWidgets('two dumbbells held as one stack: 12 + 10', (tester) async {
-    await pumpWorkout(tester);
-    await tap(tester, 'strip-2');
-
-    await tap(tester, 'panel-tray-10-1');
-    await tap(tester, 'panel-tray-12-1');
-    expect(garmin(tester), '22');
-    expect(find.text('12 + 10'), findsOneWidget);
-    // −/+ step through dumbbells only (no plates): 24 = 12 + 12.
-    await tap(tester, 'panel-load-up');
-    expect(find.text('12 + 12'), findsOneWidget);
-    await tap(tester, 'status-keep');
-    expect(lastPut(), put('Air Squat', 1, 24, 'keep', holding: 'stack', pieces: [12, 12]));
-  });
-
-  testWidgets('held another way: one stack on the bar, then no handle; the next set follows', (tester) async {
-    await pumpWorkout(tester);
-
-    await tap(tester, 'panel-holding-stack');
-    expect(garmin(tester), '78');
-    expect(find.text('Bar + 25 + 25 on one end'), findsOneWidget);
-
-    await tap(tester, 'panel-handle');
-    await tap(tester, 'handle-option-none');
-    expect(find.text('Handle: none'), findsOneWidget);
-    await tap(tester, 'status-keep');
-    final logged = lastPut();
-    expect((logged['equipmentId'], logged['holding']), (null, 'stack'));
-    expect(find.text('Set 2 of 2 · 8-12'), findsOneWidget);
-    expect(find.text('Handle: none'), findsOneWidget);
-  });
-
-  testWidgets('a pair adds to each hand; a typed weight counts on the Garmin too', (tester) async {
-    await pumpWorkout(tester);
-    await tap(tester, 'strip-1');
-
-    await tap(tester, 'panel-tray-10-1');
-    expect(garmin(tester), '44');
-    expect(find.text('Each hand: 12 + 10'), findsOneWidget);
-
-    await tap(tester, 'panel-type-weight');
-    await tester.enterText(find.byKey(const Key('panel-load-field')), '18');
-    await tester.pump();
-    expect(find.text('36 on Garmin'), findsOneWidget);
-    await tap(tester, 'status-keep');
-    expect(lastPut(), put('Curl', 1, 18, 'keep', holding: 'pair'));
-  });
-
-  testWidgets('logging every set shows the end, and Finish forgets the open workout', (tester) async {
-    final active = ActiveWorkoutStore();
-    await pumpWorkout(tester, activeWorkout: active);
-    expect(await active.load(), 1);
-
-    // Squat x2, Curl x1, Air Squat x2.
-    for (var i = 0; i < 5; i++) {
-      await tap(tester, 'status-keep');
-    }
-    expect(find.text('Workout complete'), findsOneWidget);
-
-    await tester.tap(find.text('Finish workout'));
-    await tester.pumpAndSettle();
-    expect(find.text('open'), findsOneWidget);
-    expect(await active.load(), isNull);
-  });
-
-  testWidgets('backing out also forgets the open workout', (tester) async {
-    final active = ActiveWorkoutStore();
-    await pumpWorkout(tester, activeWorkout: active);
-
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(await active.load(), isNull);
+    final down = tester.getCenter(find.byKey(const Key('status-down'))).dx;
+    final keep = tester.getCenter(find.byKey(const Key('status-keep'))).dx;
+    final up = tester.getCenter(find.byKey(const Key('status-up'))).dx;
+    expect(down < keep && keep < up, isTrue);
   });
 }

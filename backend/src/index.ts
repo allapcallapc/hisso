@@ -277,14 +277,15 @@ const withPieces = <T extends { pieces: string | null }>(row: T) => ({
 });
 
 // Starts a session, or resumes a recent one of the same workout (200
-// instead of 201). Either way the answer carries the sets logged so far.
+// instead of 201) unless `fresh` is true (the last one was ended). Either
+// way the answer carries the sets logged so far.
 app.post("/sessions", async (c) => {
-  const b = (await body(c)) as { workoutId?: unknown } | null;
+  const b = (await body(c)) as { workoutId?: unknown; fresh?: unknown } | null;
   const workoutId = typeof b?.workoutId === "number" ? b.workoutId : null;
   if (workoutId === null) return c.json({ error: "workoutId is required." }, 400);
   const db = c.env.DB;
   let status: 200 | 201 = 200;
-  let session = await db
+  let session = b?.fresh === true ? null : await db
     .prepare(
       `select ${SESSION_COLUMNS} from sessions
        where workout_id = ? and started_at > datetime('now', ?)

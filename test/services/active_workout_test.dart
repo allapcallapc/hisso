@@ -27,4 +27,17 @@ void main() {
     now = now.add(const Duration(minutes: 2));
     expect(await store.load(), isNull);
   });
+
+  test('reopening the same workout keeps when it was first opened', () async {
+    var now = DateTime(2026, 11, 29, 17);
+    final store = ActiveWorkoutStore(now: () => now);
+    await store.save(3);
+    now = now.add(const Duration(hours: 1));
+    await store.save(3);
+    expect((await store.entry())!.openedAt.isAtSameMomentAs(DateTime(2026, 11, 29, 17)), isTrue);
+    await store.save(4);
+    final entry = (await store.entry())!;
+    expect(entry.workoutId, 4);
+    expect(entry.openedAt.isAtSameMomentAs(DateTime(2026, 11, 29, 18)), isTrue);
+  });
 }
