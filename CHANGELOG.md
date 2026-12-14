@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0](https://github.com/allapcallapc/hisso/compare/v0.6.0...v1.0.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* build each set from your equipment inventory ([#21](https://github.com/allapcallapc/hisso/issues/21))
+
+### Features
+
+* a step-by-step workout flow that fits on one screen ([#22](https://github.com/allapcallapc/hisso/issues/22)) ([27b930b](https://github.com/allapcallapc/hisso/commit/27b930bdcf43cb84fc7274c62ede6120c1657f51))
+* build each set from your equipment inventory ([#21](https://github.com/allapcallapc/hisso/issues/21)) ([c8aba99](https://github.com/allapcallapc/hisso/commit/c8aba997cca0ca7001e93b870675928bbcc12a09))
+
 ## [0.6.0](https://github.com/allapcallapc/hisso/compare/v0.5.0...v0.6.0) (2026-12-06)
 
 
