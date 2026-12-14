@@ -44,6 +44,31 @@ String formatDate(String backendTimestamp) {
   return '${local.year}-${two(local.month)}-${two(local.day)}';
 }
 
+/// When a backend timestamp was, for a glance: its day ("Sat" within the
+/// last week, else "Nov 28") and how long ago ("2 days ago").
+({String day, String ago}) describeWhen(String backendTimestamp, {DateTime? now}) {
+  final parsed = DateTime.tryParse('${backendTimestamp.replaceFirst(' ', 'T')}Z');
+  if (parsed == null) return (day: backendTimestamp, ago: '');
+  final local = parsed.toLocal();
+  final today = now ?? DateTime.now();
+  final days = DateTime(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime(local.year, local.month, local.day)).inDays;
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  final day = days < 7 ? weekdays[local.weekday - 1] : '${months[local.month - 1]} ${local.day}';
+  final ago = switch (days) {
+    <= 0 => 'today',
+    1 => 'yesterday',
+    < 14 => '$days days ago',
+    < 60 => '${days ~/ 7} weeks ago',
+    _ => '${days ~/ 30} months ago',
+  };
+  return (day: day, ago: ago);
+}
+
 /// A logged load for display: 0 means bodyweight only ("BW").
 String formatLoad(double load) => load == 0 ? 'BW' : formatWeight(load);
 
@@ -73,8 +98,10 @@ String describeSets(List<LoggedSet> sets, {List<Equipment> handles = const []}) 
       runs.add((load: load, symbol: symbol, built: built, count: 1));
     }
   }
-  return runs.map((run) {
-    final times = run.count > 1 ? ' × ${run.count}' : '';
-    return '${run.load}$times ${run.symbol}${run.built.isEmpty ? '' : ' (${run.built})'}';
-  }).join(' · ');
+  return runs
+      .map((run) {
+        final times = run.count > 1 ? ' × ${run.count}' : '';
+        return '${run.load}$times ${run.symbol}${run.built.isEmpty ? '' : ' (${run.built})'}';
+      })
+      .join(' · ');
 }

@@ -552,20 +552,144 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     ].join(' · ');
   }
 
-  Widget? _lastLine(BuildContext context, PlannedExercise planned) {
+  /// Today and last time, set by set: today's logged sets (tap one to fix
+  /// it), the one on now ([current]) and those to come, each above what
+  /// that set was last time.
+  Widget _setsTable(BuildContext context, PlannedExercise planned, {required int current}) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final exercise = planned.exercise;
+    final today = _logged[exercise.name] ?? const <int, LoggedSet>{};
     final last = planned.last;
-    if (last == null) return null;
-    return Text(
-      'Last (${formatDate(last.date)}): ${describeSets(last.sets, handles: _handles)}',
-      key: const Key('last'),
-      style: Theme.of(context).textTheme.bodySmall,
+    final lastSets = {for (final s in last?.sets ?? const <LoggedSet>[]) s.setNumber: s};
+    var columns = exercise.sets;
+    for (final n in [...today.keys, ...lastSets.keys]) {
+      if (n > columns) columns = n;
+    }
+    final when = last == null ? null : describeWhen(last.date);
+
+    Widget label(String text, {bool strong = false}) => SizedBox(
+      width: 56,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          style: strong
+              ? theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)
+              : theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ),
+    );
+    Widget fit(String text, TextStyle? style) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(text, style: style, maxLines: 1),
+    );
+    Widget row(Widget head, Widget Function(int n) cell) => Row(
+      children: [
+        head,
+        for (var n = 1; n <= columns; n++)
+          Expanded(
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: cell(n)),
+          ),
+      ],
+    );
+
+    Widget todayCell(int n) {
+      final set = today[n];
+      final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(18));
+      if (set != null) {
+        return Material(
+          key: Key('logged-$n'),
+          color: scheme.surfaceContainerHighest,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _editSet(planned, set),
+            child: SizedBox(
+              height: 36,
+              child: Center(
+                child: Tooltip(
+                  message: 'Fix set $n',
+                  child: fit(_short(set), theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      final now = n == current;
+      return Container(
+        key: Key('set-dot-$n'),
+        height: 36,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          shape: shape.copyWith(
+            side: BorderSide(color: now ? scheme.primary : scheme.outlineVariant, width: now ? 2 : 1),
+          ),
+        ),
+        child: now
+            ? fit(
+                'now',
+                theme.textTheme.titleSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.bold),
+              )
+            : null,
+      );
+    }
+
+    String? lastBuild;
+    final lastShown = last?.sets.isEmpty ?? true ? null : last!.sets.last.build;
+    if (lastShown != null) {
+      lastBuild = describeBuild(lastShown, handle: handleOf(_plan!.equipment, lastShown.handleId));
+      if (lastBuild == 'Bodyweight') lastBuild = null;
+    }
+
+    return Card(
+      key: const Key('sets-table'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 11, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row(
+              const SizedBox(width: 56),
+              (n) => Center(child: fit(columns > 5 ? '$n' : 'Set $n', theme.textTheme.labelSmall)),
+            ),
+            const SizedBox(height: 6),
+            row(label('Today', strong: true), todayCell),
+            if (last != null) ...[
+              const SizedBox(height: 8),
+              row(label(when!.day), (n) {
+                final set = lastSets[n];
+                return SizedBox(
+                  key: Key('last-$n'),
+                  height: 28,
+                  child: Center(
+                    child: fit(
+                      set == null ? '–' : _short(set),
+                      theme.textTheme.titleSmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              Text(
+                [when.day, if (when.ago.isNotEmpty) when.ago].join(' · ') +
+                    (lastBuild == null ? '' : ': $lastBuild'),
+                key: const Key('last'),
+                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildLoad(BuildContext context, PlannedExercise planned) {
     final theme = Theme.of(context);
     final exercise = planned.exercise;
-    final last = _lastLine(context, planned);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -579,8 +703,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               Text(_target(planned), key: const Key('target'), style: theme.textTheme.bodyMedium),
               if (exercise.notes.isNotEmpty)
                 Text(exercise.notes, key: const Key('exercise-notes'), style: theme.textTheme.bodyMedium),
-              if (last != null) ...[const SizedBox(height: 2), last],
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              _setsTable(context, planned, current: _setNumber),
+              const SizedBox(height: 8),
               LoadEditor(
                 key: ValueKey('editor-${exercise.id}'),
                 keyPrefix: 'panel',
@@ -615,7 +740,6 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     final load = value.load ?? 0;
     final handle = handleOf(_plan!.equipment, value.build.handleId);
     final build = describeBuild(value.build, handle: handle);
-    final last = _lastLine(context, planned);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -667,45 +791,11 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (var n = 1; n <= exercise.sets; n++)
-                      () {
-                        final set = _logged[exercise.name]?[n];
-                        if (set != null) {
-                          return ActionChip(
-                            key: Key('logged-$n'),
-                            label: Text(_short(set)),
-                            tooltip: 'Fix set $n',
-                            onPressed: () => _editSet(planned, set),
-                          );
-                        }
-                        final current = n == _setNumber;
-                        return Container(
-                          key: Key('set-dot-$n'),
-                          width: 28,
-                          height: 28,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: current ? theme.colorScheme.primary : theme.colorScheme.outline,
-                              width: current ? 2 : 1,
-                            ),
-                          ),
-                          child: Text('$n', style: theme.textTheme.labelSmall),
-                        );
-                      }(),
-                  ],
-                ),
+                _setsTable(context, planned, current: _setNumber),
                 if (logged.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text('Tap a logged set to fix it', style: theme.textTheme.bodySmall),
                 ],
-                if (last != null) ...[const SizedBox(height: 12), last],
               ],
             ),
           ),
@@ -830,6 +920,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall,
                 ),
+                if (next.last != null) ...[
+                  const SizedBox(height: 16),
+                  _setsTable(context, next, current: _setNumber),
+                ],
               ],
             ),
           ),

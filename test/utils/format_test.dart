@@ -78,4 +78,16 @@ void main() {
     expect(formatDate('2026-11-28 12:00:00'), matches(RegExp(r'^2026-11-2[78]$')));
     expect(formatDate('garbage'), 'garbage');
   });
+
+  test('describeWhen names the day and how long ago', () {
+    // Local noon, written as a backend (UTC) timestamp.
+    String at(DateTime local) => local.toUtc().toIso8601String().replaceFirst('T', ' ').substring(0, 19);
+    final now = DateTime(2026, 12, 14, 18); // a Monday
+    expect(describeWhen(at(DateTime(2026, 12, 14, 12)), now: now), (day: 'Mon', ago: 'today'));
+    expect(describeWhen(at(DateTime(2026, 12, 13, 12)), now: now), (day: 'Sun', ago: 'yesterday'));
+    expect(describeWhen(at(DateTime(2026, 12, 12, 12)), now: now), (day: 'Sat', ago: '2 days ago'));
+    expect(describeWhen(at(DateTime(2026, 12, 4, 12)), now: now), (day: 'Dec 4', ago: '10 days ago'));
+    expect(describeWhen(at(DateTime(2026, 11, 2, 12)), now: now), (day: 'Nov 2', ago: '6 weeks ago'));
+    expect(describeWhen('garbage', now: now), (day: 'garbage', ago: ''));
+  });
 }
