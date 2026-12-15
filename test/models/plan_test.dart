@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hisso/models/equipment.dart';
 import 'package:hisso/models/plan.dart';
+import 'package:hisso/models/workout.dart';
 
 import '../support/fixtures.dart';
 
@@ -20,6 +21,17 @@ void main() {
     expect(squat.last?.topLoad, 78);
     expect(plan.exercises[1].last, isNull);
     expect(plan.equipment.map((e) => e.kind).toSet(), {ItemKind.handle, ItemKind.plate, ItemKind.dumbbell});
+  });
+
+  test('isFromOtherThan: by id, by name once deleted, never with no id from the backend', () {
+    const upper = Workout(id: 1, name: 'Upper A');
+    PastSession from(Map<String, Object?> workout) =>
+        PastSession.fromJson({'sessionId': 1, ...workout, 'date': '2026-11-28 12:00:00'});
+    expect(from({'workoutId': 1, 'workoutName': 'Upper A'}).isFromOtherThan(upper), isFalse);
+    expect(from({'workoutId': 2, 'workoutName': 'Upper A'}).isFromOtherThan(upper), isTrue);
+    expect(from({'workoutId': null, 'workoutName': 'upper a'}).isFromOtherThan(upper), isFalse);
+    expect(from({'workoutId': null, 'workoutName': 'Lower B'}).isFromOtherThan(upper), isTrue);
+    expect(from({'workoutName': 'Lower B'}).isFromOtherThan(upper), isFalse);
   });
 
   test('garminFor is the load (one hand for a pair) times garminCount', () {

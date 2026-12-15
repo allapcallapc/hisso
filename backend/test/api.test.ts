@@ -415,9 +415,19 @@ describe("workouts, sessions and plans", () => {
       position: 3,
       exercises: [{ name: "squat", sets: 3, equipmentId: barId }],
     });
-    const plan = await call<Plan>("GET", `/workouts/${other.data.id}/plan`);
-    expect(plan.data.exercises[0].last).toMatchObject({ workoutId: workout.id, workoutName: "Plan A" });
-    await call("DELETE", `/workouts/${other.data.id}`);
+    try {
+      const plan = await call<Plan>("GET", `/workouts/${other.data.id}/plan`);
+      expect(plan.data.exercises[0].last).toMatchObject({ workoutId: workout.id, workoutName: "Plan A" });
+
+      // Named as the workout is called now, not as it was then.
+      const sid = (await call<{ id: number }>("POST", "/sessions", { workoutId: other.data.id })).data.id;
+      await call("PUT", `/sessions/${sid}/sets`, { exerciseName: "Row", setNumber: 1, load: 20, status: "keep" });
+      await call("PUT", `/workouts/${other.data.id}`, { name: "Plan D", position: 3, exercises: [] });
+      const history = await call<{ workoutId: number; workoutName: string }[]>("GET", "/history?exercise=row");
+      expect(history.data[0]).toMatchObject({ workoutId: other.data.id, workoutName: "Plan D" });
+    } finally {
+      await call("DELETE", `/workouts/${other.data.id}`);
+    }
   });
 
   test("history lists sessions per exercise, newest first, with their builds", async () => {
@@ -466,6 +476,8 @@ describe("workouts, sessions and plans", () => {
     expect((await call("DELETE", `/workouts/${workout.id}`)).status).toBe(204);
     const history = await call<unknown[]>("GET", "/history?exercise=Squat");
     expect(history.data).toHaveLength(1);
+    // Under the name it had.
+    expect(history.data[0]).toMatchObject({ workoutId: null, workoutName: "Plan A" });
   });
 });
 

@@ -568,7 +568,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
     final when = last == null ? null : describeWhen(last.date);
     // Last time comes from another workout when this one never did it.
-    final from = last == null || last.workoutId == _plan!.workout.id ? null : last.workoutName;
+    final from = last != null && last.isFromOtherThan(_plan!.workout) ? last.workoutName : null;
 
     Widget label(String text, {bool strong = false}) => SizedBox(
       width: 56,

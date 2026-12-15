@@ -148,8 +148,8 @@ export async function lastSession(
 ): Promise<PastSession | null> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
-       from set_logs l join sessions s on s.id = l.session_id
+      `select l.session_id, s.workout_id, coalesce(w.name, s.workout_name) as workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
+       from set_logs l join sessions s on s.id = l.session_id left join workouts w on w.id = s.workout_id
        where l.session_id = (
          select l2.session_id from set_logs l2 join sessions s2 on s2.id = l2.session_id
          where l2.exercise_name = ?1 collate nocase and l2.session_id != ?3
@@ -171,8 +171,8 @@ export async function exerciseHistory(
 ): Promise<PastSession[]> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
-       from set_logs l join sessions s on s.id = l.session_id
+      `select l.session_id, s.workout_id, coalesce(w.name, s.workout_name) as workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
+       from set_logs l join sessions s on s.id = l.session_id left join workouts w on w.id = s.workout_id
        where l.exercise_name = ?1 collate nocase
          and l.session_id in (
            select l2.session_id from set_logs l2 join sessions s2 on s2.id = l2.session_id
