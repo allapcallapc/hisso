@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/allapcallapc/hisso/compare/v1.1.0...v1.2.0) (2026-12-15)
+
+
+### Features
+
+* step the weight with - and + right on the set screen ([#26](https://github.com/allapcallapc/hisso/issues/26)) ([2deabc5](https://github.com/allapcallapc/hisso/commit/2deabc5d512b0fedecf16fda90aa246f99bce174))
+
 ## [1.1.0](https://github.com/allapcallapc/hisso/compare/v1.0.0...v1.1.0) (2026-12-14)
 
 
