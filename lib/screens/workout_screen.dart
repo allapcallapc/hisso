@@ -608,6 +608,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       if (n > columns) columns = n;
     }
     final when = last == null ? null : describeWhen(last.date);
+    // Last time comes from another workout when this one never did it.
+    final from = last != null && last.isFromOtherThan(_plan!.workout) ? last.workoutName : null;
 
     Widget label(String text, {bool strong = false}) => SizedBox(
       width: 56,
@@ -716,7 +718,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               }),
               const SizedBox(height: 8),
               Text(
-                [when.day, if (when.ago.isNotEmpty) when.ago].join(' · ') +
+                [when.day, if (when.ago.isNotEmpty) when.ago, if (from != null) 'from $from'].join(' · ') +
                     (lastBuild == null ? '' : ': $lastBuild'),
                 key: const Key('last'),
                 style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),

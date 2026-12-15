@@ -43,6 +43,9 @@ export interface LoggedSet {
 
 export interface PastSession {
   sessionId: number;
+  /** The workout it was a session of; null once that workout is deleted. */
+  workoutId: number | null;
+  /** The workout's name now (as it was, once deleted). */
   workoutName: string;
   date: string;
   sets: LoggedSet[];

@@ -88,12 +88,22 @@ class LoggedSet {
 class PastSession {
   const PastSession({
     required this.sessionId,
+    this.workoutId,
+    this.workoutKnown = true,
     required this.workoutName,
     required this.date,
     required this.sets,
   });
 
   final int sessionId;
+
+  /// The workout it was a session of; null once that workout is deleted.
+  final int? workoutId;
+
+  /// False when the backend didn't say ([workoutId] is newer than it).
+  final bool workoutKnown;
+
+  /// The workout's name now (as it was, once deleted).
   final String workoutName;
 
   /// "YYYY-MM-DD HH:MM:SS" (UTC), as stored by the backend.
@@ -103,8 +113,19 @@ class PastSession {
   /// The heaviest load of the session (what the history chart plots).
   double get topLoad => sets.fold<double>(0, (max, s) => s.load > max ? s.load : max);
 
+  /// Whether this was a session of a workout other than [workout]. A
+  /// deleted workout's sessions are told apart by name (it may have been
+  /// deleted and made again); with no workout id from the backend, never.
+  bool isFromOtherThan(Workout workout) {
+    if (!workoutKnown) return false;
+    if (workoutId != null) return workoutId != workout.id;
+    return workoutName.toLowerCase() != workout.name.toLowerCase();
+  }
+
   factory PastSession.fromJson(Map<String, dynamic> json) => PastSession(
         sessionId: (json['sessionId'] as num).toInt(),
+        workoutId: (json['workoutId'] as num?)?.toInt(),
+        workoutKnown: json.containsKey('workoutId'),
         workoutName: json['workoutName'] as String,
         date: json['date'] as String,
         sets: ((json['sets'] as List?) ?? const [])

@@ -17,7 +17,14 @@ final List<Map<String, Object>> equipmentJson = [
   dumbbellJson(9, 30),
 ];
 
-Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', String link = ''}) => {
+/// [lastFrom]: the workout Squat's last time was a session of (default:
+/// this one).
+Map<String, Object?> planJson({
+  int workoutId = 1,
+  String name = 'Upper A',
+  String link = '',
+  ({int? id, String name})? lastFrom,
+}) => {
       'workout': {'id': workoutId, 'name': name, 'position': 0, 'notes': '', 'link': link},
       'exercises': [
         {
@@ -41,7 +48,8 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', Strin
           },
           'last': {
             'sessionId': 3,
-            'workoutName': name,
+            'workoutId': lastFrom == null ? workoutId : lastFrom.id,
+            'workoutName': lastFrom?.name ?? name,
             'date': '2026-11-28 12:00:00',
             'sets': [
               {

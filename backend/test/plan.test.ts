@@ -25,6 +25,7 @@ type SetSpec = [number, number, LoggedSet["status"], Partial<LoggedSet>?];
 function session(...sets: SetSpec[]): PastSession {
   return {
     sessionId: 1,
+    workoutId: 1,
     workoutName: "Lower D",
     date: "2026-11-28 12:00:00",
     sets: sets.map(([setNumber, load, status, extra]) => ({
