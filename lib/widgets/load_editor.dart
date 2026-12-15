@@ -64,19 +64,8 @@ class _LoadEditorState extends State<LoadEditor> {
 
   SetBuild get _build => SetBuild(holding: _holding, handleId: _handleId, pieces: _pieces);
 
-  /// What −/+ steps through: the kind of piece in use (dumbbells stay
-  /// dumbbells), for a typed weight the kind closest to it, or anything
-  /// when the build is empty.
-  List<BuildOption> get _options {
-    final pieces = _pieces;
-    final typed = _typed ?? 0;
-    final kinds = pieces == null
-        ? (typed > 0 ? kindsNear(_items, _holding, _handleId, typed) : null)
-        : pieces.isEmpty
-            ? null
-            : kindsOf(_items, _holding, _handleId, pieces);
-    return buildOptions(_items, _holding, _handleId, kinds: kinds);
-  }
+  List<BuildOption> get _options =>
+      stepOptions(_items, SetBuild(holding: _holding, handleId: _handleId, pieces: _pieces), _typed);
 
   @override
   void initState() {
@@ -462,6 +451,32 @@ List<bool> dumbbellFlags(List<Equipment> items, Holding holding, int? handleId, 
         return n < dumbbells;
       }(),
   ];
+}
+
+/// What −/+ steps through from [build]: the kind of piece in use (dumbbells
+/// stay dumbbells), for a typed weight ([typed], no pieces) the kind closest
+/// to it, or anything when the build is empty.
+List<BuildOption> stepOptions(List<Equipment> items, SetBuild build, double? typed) {
+  final norm = normalizeBuild(items, build.holding, build.handleId);
+  final pieces = build.pieces;
+  final kinds = pieces == null
+      ? ((typed ?? 0) > 0 ? kindsNear(items, norm.holding, norm.handleId, typed!) : null)
+      : pieces.isEmpty
+          ? null
+          : kindsOf(items, norm.holding, norm.handleId, pieces);
+  return buildOptions(items, norm.holding, norm.handleId, kinds: kinds);
+}
+
+/// [value] one step lighter (-1) or heavier (1), built from what's owned;
+/// null when there's nothing that way.
+SetValue? stepValue(List<Equipment> items, SetValue value, int direction) {
+  final norm = normalizeBuild(items, value.build.holding, value.build.handleId);
+  final option = stepOption(stepOptions(items, value.build, value.load), value.load ?? 0, direction);
+  if (option == null) return null;
+  return SetValue(
+    load: option.load,
+    build: SetBuild(holding: norm.holding, handleId: norm.handleId, pieces: option.pieces),
+  );
 }
 
 /// "on Garmin", saying when the number is one hand.
