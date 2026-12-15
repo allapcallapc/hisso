@@ -97,6 +97,7 @@ export async function listWorkouts(db: D1Database, id?: number): Promise<Workout
 
 interface LogRow {
   session_id: number;
+  workout_id: number | null;
   workout_name: string;
   started_at: string;
   set_number: number;
@@ -114,6 +115,7 @@ function groupSessions(rows: LogRow[]): PastSession[] {
     if (!session) {
       session = {
         sessionId: row.session_id,
+        workoutId: row.workout_id,
         workoutName: row.workout_name,
         date: row.started_at,
         sets: [],
@@ -146,7 +148,7 @@ export async function lastSession(
 ): Promise<PastSession | null> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
+      `select l.session_id, s.workout_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
        from set_logs l join sessions s on s.id = l.session_id
        where l.session_id = (
          select l2.session_id from set_logs l2 join sessions s2 on s2.id = l2.session_id
@@ -169,7 +171,7 @@ export async function exerciseHistory(
 ): Promise<PastSession[]> {
   const { results } = await db
     .prepare(
-      `select l.session_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
+      `select l.session_id, s.workout_id, s.workout_name, s.started_at, l.set_number, l.load, l.status, l.equipment_id, l.holding, l.pieces
        from set_logs l join sessions s on s.id = l.session_id
        where l.exercise_name = ?1 collate nocase
          and l.session_id in (

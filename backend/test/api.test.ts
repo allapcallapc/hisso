@@ -70,7 +70,7 @@ interface Plan {
   exercises: {
     name: string;
     suggestion: { load: number; garmin: number; holding: string; handleId: number | null; pieces: number[] | null };
-    last: { sets: LoggedSet[] } | null;
+    last: { workoutId: number | null; workoutName: string; sets: LoggedSet[] } | null;
   }[];
   equipment: Item[];
 }
@@ -346,6 +346,7 @@ describe("workouts, sessions and plans", () => {
     // ...and counts once it's history.
     const plan = await call<Plan>("GET", `/workouts/${workout.id}/plan`);
     const [squat, curlPlan] = plan.data.exercises;
+    expect(squat.last).toMatchObject({ workoutId: workout.id, workoutName: "Plan A" });
     expect(squat.last?.sets.map((s) => s.status)).toEqual(["up", "up"]);
     expect(squat.suggestion).toMatchObject({ load: 88, pieces: [25, 5] });
     expect(curlPlan.last?.sets).toEqual([
@@ -406,6 +407,17 @@ describe("workouts, sessions and plans", () => {
     expect(res.data.exercises).toHaveLength(1);
     const plan = await call<Plan>("GET", `/workouts/${workout.id}/plan`);
     expect(plan.data.exercises[0].suggestion.load).toBe(88);
+  });
+
+  test("a workout that never did an exercise starts from another's last time, and says which", async () => {
+    const other = await call<Workout>("POST", "/workouts", {
+      name: "Plan C",
+      position: 3,
+      exercises: [{ name: "squat", sets: 3, equipmentId: barId }],
+    });
+    const plan = await call<Plan>("GET", `/workouts/${other.data.id}/plan`);
+    expect(plan.data.exercises[0].last).toMatchObject({ workoutId: workout.id, workoutName: "Plan A" });
+    await call("DELETE", `/workouts/${other.data.id}`);
   });
 
   test("history lists sessions per exercise, newest first, with their builds", async () => {

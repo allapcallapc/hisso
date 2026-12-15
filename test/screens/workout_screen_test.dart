@@ -87,6 +87,7 @@ void main() {
     List<Map<String, Object>> resumedSets = const [],
     ActiveWorkoutStore? activeWorkout,
     bool resume = true,
+    Map<String, Object?>? plan,
   }) async {
     // A phone-sized screen.
     tester.view.physicalSize = const Size(390, 844);
@@ -103,7 +104,7 @@ void main() {
         if (request.url.path == '/sessions') {
           return http.Response(jsonEncode({'id': 5, 'sets': resumedSets}), resumedSets.isEmpty ? 201 : 200);
         }
-        if (request.url.path.endsWith('/plan')) return http.Response(jsonEncode(planJson()), 200);
+        if (request.url.path.endsWith('/plan')) return http.Response(jsonEncode(plan ?? planJson()), 200);
         if (request.method == 'PUT') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           return http.Response(jsonEncode({...body}..remove('exerciseName')), 200);
@@ -157,6 +158,13 @@ void main() {
     expect(find.text('Bar + 25 each end'), findsOneWidget);
     expect(find.text('Balanced · Bar'), findsOneWidget);
     expect(find.text('Loaded · start set 1'), findsOneWidget);
+  });
+
+  testWidgets('last time from another workout says which', (tester) async {
+    await pumpWorkout(tester, plan: planJson(lastFrom: (id: 2, name: 'Lower B')));
+
+    final when = describeWhen('2026-11-28 12:00:00');
+    expect(find.text('${when.day} · ${when.ago} · from Lower B: Bar + 25 each end'), findsOneWidget);
   });
 
   testWidgets('a set: the big number, then down / keep / up logs it and moves on, with Undo', (tester) async {

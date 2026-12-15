@@ -88,12 +88,16 @@ class LoggedSet {
 class PastSession {
   const PastSession({
     required this.sessionId,
+    this.workoutId,
     required this.workoutName,
     required this.date,
     required this.sets,
   });
 
   final int sessionId;
+
+  /// The workout it was a session of; null once that workout is deleted.
+  final int? workoutId;
   final String workoutName;
 
   /// "YYYY-MM-DD HH:MM:SS" (UTC), as stored by the backend.
@@ -105,6 +109,7 @@ class PastSession {
 
   factory PastSession.fromJson(Map<String, dynamic> json) => PastSession(
         sessionId: (json['sessionId'] as num).toInt(),
+        workoutId: (json['workoutId'] as num?)?.toInt(),
         workoutName: json['workoutName'] as String,
         date: json['date'] as String,
         sets: ((json['sets'] as List?) ?? const [])
