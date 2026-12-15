@@ -179,6 +179,41 @@ void main() {
     expect(find.byKey(const Key('logged-1')), findsNothing);
   });
 
+  testWidgets('- and + on a set step the weight right there, built from what is owned', (tester) async {
+    await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-keep');
+    expect(find.byKey(const Key('just-logged')), findsOneWidget);
+
+    await tap(tester, 'step-up');
+    expect(garmin(tester), '88');
+    expect(find.text('Bar + 25 + 5 each end'), findsOneWidget);
+    // Stepping the next set doesn't take away Undo for the last one.
+    expect(find.byKey(const Key('just-logged')), findsOneWidget);
+
+    await tap(tester, 'step-down');
+    await tap(tester, 'step-down');
+    expect(garmin(tester), '38');
+    expect(find.text('Bar + 5 each end'), findsOneWidget);
+
+    await tap(tester, 'status-keep');
+    expect(lastPut(), put('Squat', 2, 38, 'keep', handle: 1, holding: 'balanced', pieces: [5]));
+  });
+
+  testWidgets('- and + between exercises step the next one before it starts', (tester) async {
+    await pumpWorkout(tester);
+    await tap(tester, 'start-sets');
+    await tap(tester, 'status-keep');
+    await tap(tester, 'status-keep');
+    expect(find.byKey(const Key('next-name')), findsOneWidget);
+    expect(garmin(tester), '24'); // Curl: 12 each hand, Garmin wants both
+    await tap(tester, 'step-up');
+    expect(garmin(tester), '44'); // 12 + 10 each hand: the next pair it can build
+    await tap(tester, 'ready');
+    await tap(tester, 'status-keep');
+    expect(lastPut(), put('Curl', 1, 22, 'keep', holding: 'pair', pieces: [12, 10]));
+  });
+
   testWidgets('Change weight goes back to Load it; the new weight sticks for the next sets', (tester) async {
     await pumpWorkout(tester);
     await tap(tester, 'start-sets');

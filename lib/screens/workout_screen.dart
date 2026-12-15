@@ -552,6 +552,47 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     ].join(' · ');
   }
 
+  /// The Garmin number between − and +: a step lighter or heavier, built
+  /// from what's owned, right here (the build follows) - Change weight is
+  /// only needed to build it another way.
+  Widget _stepper(BuildContext context, PlannedExercise planned, SetValue value, TextStyle? style) {
+    final items = _plan!.equipment;
+    final lighter = stepValue(items, value, -1);
+    final heavier = stepValue(items, value, 1);
+    void choose(SetValue next) => setState(() => _chosen[_exerciseIndex] = next);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton.filledTonal(
+          key: const Key('step-down'),
+          tooltip: 'Lighter',
+          iconSize: 32,
+          onPressed: lighter == null ? null : () => choose(lighter),
+          icon: const Icon(Icons.remove),
+        ),
+        const SizedBox(width: 16),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              formatWeight(planned.garminFor(value.load ?? 0)),
+              key: const Key('garmin-weight'),
+              style: style,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        IconButton.filledTonal(
+          key: const Key('step-up'),
+          tooltip: 'Heavier',
+          iconSize: 32,
+          onPressed: heavier == null ? null : () => choose(heavier),
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    );
+  }
+
   /// Today and last time, set by set: today's logged sets (tap one to fix
   /// it), the one on now ([current]) and those to come, each above what
   /// that set was last time.
@@ -766,10 +807,11 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                 ),
                 if (!allLogged) ...[
                   const SizedBox(height: 28),
-                  Text(
-                    formatWeight(planned.garminFor(load)),
-                    key: const Key('garmin-weight'),
-                    style: theme.textTheme.displayLarge?.copyWith(
+                  _stepper(
+                    context,
+                    planned,
+                    value,
+                    theme.textTheme.displayLarge?.copyWith(
                       color: theme.colorScheme.primary,
                       fontWeight: FontWeight.bold,
                       fontSize: 96,
@@ -894,14 +936,13 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                 Text(next.exercise.name, key: const Key('next-name'), style: theme.textTheme.headlineSmall),
                 Text(_target(next), style: theme.textTheme.bodyMedium),
                 const SizedBox(height: 16),
-                Center(
-                  child: Text(
-                    formatWeight(next.garminFor(load)),
-                    key: const Key('garmin-weight'),
-                    style: theme.textTheme.displayMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.bold,
-                    ),
+                _stepper(
+                  context,
+                  next,
+                  value,
+                  theme.textTheme.displayMedium?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
                 Center(child: Text(garminLabel(next, value.build, load), style: theme.textTheme.labelLarge)),
