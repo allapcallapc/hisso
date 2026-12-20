@@ -310,10 +310,20 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       ),
       child: Row(
         children: [
-          Text('Set ${just.set.setNumber} logged:', style: theme.textTheme.bodyMedium),
-          const SizedBox(width: 6),
-          _short(just.set, style: theme.textTheme.bodyMedium),
-          const Spacer(),
+          // Shrinks to fit rather than overflow (narrow phone, large text).
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  Text('Set ${just.set.setNumber} logged:', style: theme.textTheme.bodyMedium),
+                  const SizedBox(width: 6),
+                  _short(just.set, style: theme.textTheme.bodyMedium),
+                ],
+              ),
+            ),
+          ),
           TextButton(
             key: const Key('undo'),
             onPressed: _saving ? null : () => _undo(just.planned, just.set.setNumber),
