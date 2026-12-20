@@ -8,6 +8,7 @@ import '../services/hisso_service.dart';
 import '../utils/format.dart';
 import '../utils/loads.dart' show handleOf;
 import '../widgets/load_editor.dart';
+import '../widgets/set_status_mark.dart';
 import '../widgets/workout_link_button.dart';
 
 /// Left to right like a scale: down, keep, up.
@@ -284,8 +285,15 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
     }
   }
 
-  /// "72 ↑": a logged set, short.
-  String _short(LoggedSet set) => '${formatLoad(set.load)} ${set.status.symbol}';
+  /// "^ 72": a logged set, short, tinted by its status.
+  Widget _short(LoggedSet set, {TextStyle? style, Color? color, bool pill = true}) => StatusLoad(
+    key: Key('status-load-${set.status.value}'),
+    load: formatLoad(set.load),
+    status: set.status,
+    style: style,
+    color: color,
+    pill: pill,
+  );
 
   /// "Set 1 logged: 72 ↑ · Undo", above the buttons, until the next step.
   Widget _undoBar(BuildContext context) {
@@ -302,12 +310,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              'Set ${just.set.setNumber} logged: ${_short(just.set)}',
-              style: theme.textTheme.bodyMedium,
-            ),
-          ),
+          Text('Set ${just.set.setNumber} logged:', style: theme.textTheme.bodyMedium),
+          const SizedBox(width: 6),
+          _short(just.set, style: theme.textTheme.bodyMedium),
+          const Spacer(),
           TextButton(
             key: const Key('undo'),
             onPressed: _saving ? null : () => _undo(just.planned, just.set.setNumber),
@@ -622,10 +628,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
         ),
       ),
     );
-    Widget fit(String text, TextStyle? style) => FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text(text, style: style, maxLines: 1),
-    );
+    Widget fitWidget(Widget child) => FittedBox(fit: BoxFit.scaleDown, child: child);
+    Widget fit(String text, TextStyle? style) => fitWidget(Text(text, style: style, maxLines: 1));
     Widget row(Widget head, Widget Function(int n) cell) => Row(
       children: [
         head,
@@ -642,7 +646,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
       if (set != null) {
         return Material(
           key: Key('logged-$n'),
-          color: scheme.surfaceContainerHighest,
+          color: StatusLoad.tint(set.status, alpha: 0.2) ?? scheme.surfaceContainerHighest,
           shape: shape,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -652,7 +656,13 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
               child: Center(
                 child: Tooltip(
                   message: 'Fix set $n',
-                  child: fit(_short(set), theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+                  child: fitWidget(
+                    _short(
+                      set,
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                      pill: false,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -707,10 +717,14 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
                   key: Key('last-$n'),
                   height: 28,
                   child: Center(
-                    child: fit(
-                      set == null ? '–' : _short(set),
-                      theme.textTheme.titleSmall?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
+                    child: set == null
+                        ? fit('–', theme.textTheme.titleSmall?.copyWith(color: scheme.onSurfaceVariant))
+                        : fitWidget(
+                            _short(
+                              set,
+                              style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
                   ),
                 );
               }),
@@ -1052,7 +1066,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
   }
 }
 
-/// ↓ Go down · = Keep · ↑ Go up, left to right. [onPressed] null = disabled.
+/// v Go down · - Keep · ^ Go up, left to right, the chevrons tinted
+/// coral / mint like the logged sets. [onPressed] null = disabled.
 class StatusButtons extends StatelessWidget {
   const StatusButtons({
     super.key,
@@ -1083,15 +1098,21 @@ class StatusButtons extends StatelessWidget {
   Widget _button(SetStatus status, ButtonStyle? style) {
     final press = onPressed;
     final key = Key('$keyPrefix-${status.value}');
+    final chosen = status == selected;
     final label = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(status.symbol, style: TextStyle(fontSize: large ? 22 : 16)),
+        Icon(
+          statusIcon(status),
+          size: large ? 28 : 22,
+          // On the filled (chosen) button the icon takes its ink, like the label.
+          color: chosen || press == null ? null : statusColor(status),
+        ),
         Text(status.label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ],
     );
     final callback = press == null ? null : () => press(status);
-    return status == selected
+    return chosen
         ? FilledButton(key: key, style: style, onPressed: callback, child: label)
         : OutlinedButton(key: key, style: style, onPressed: callback, child: label);
   }

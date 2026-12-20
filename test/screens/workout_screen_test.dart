@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hisso/models/plan.dart';
 import 'package:hisso/screens/workout_screen.dart';
 import 'package:hisso/services/active_workout.dart';
 import 'package:hisso/services/backend_connection.dart';
 import 'package:hisso/services/hisso_service.dart';
 import 'package:hisso/utils/format.dart';
+import 'package:hisso/widgets/set_status_mark.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -49,6 +51,13 @@ void main() {
   };
 
   /// The number to type on the Garmin: in Load it's editor, or big on a set.
+  /// The status a set shows inside the widget keyed [key].
+  SetStatus statusIn(String key) => find
+      .descendant(of: find.byKey(Key(key)), matching: find.byType(StatusLoad))
+      .evaluate()
+      .map((e) => (e.widget as StatusLoad).status)
+      .single;
+
   String garmin(WidgetTester tester) {
     final editor = find.byKey(const Key('panel-garmin-weight'));
     return tester
@@ -150,7 +159,8 @@ void main() {
     String cell(String key) =>
         tester.widget<Text>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(Text))).data!;
     expect(cell('set-dot-1'), 'now');
-    expect(cell('last-1'), '78 =');
+    expect(cell('last-1'), '78');
+    expect(statusIn('last-1'), SetStatus.keep);
     expect(cell('last-2'), '–');
     expect(find.text('${when.day} · ${when.ago}: Bar + 25 each end'), findsOneWidget);
     expect(garmin(tester), '78');
@@ -171,7 +181,12 @@ void main() {
 
     // The next set, same weight; the logged one can be undone.
     expect(find.text('Set 2 of 2'), findsOneWidget);
-    expect(find.text('Set 1 logged: 78 ↑'), findsOneWidget);
+    expect(find.text('Set 1 logged:'), findsOneWidget);
+    expect(statusIn('just-logged'), SetStatus.up);
+    expect(
+      find.descendant(of: find.byKey(const Key('just-logged')), matching: find.text('78')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('logged-1')), findsOneWidget);
     await tap(tester, 'undo');
     expect(requests.last.method, 'DELETE');
@@ -451,10 +466,8 @@ void main() {
     await tap(tester, 'logged-1');
     await tap(tester, 'sheet-status-down');
     expect(lastPut(), put('Squat', 1, 78, 'down', handle: 1, holding: 'balanced', pieces: [25]));
-    expect(
-      find.descendant(of: find.byKey(const Key('logged-1')), matching: find.text('78 ↓')),
-      findsOneWidget,
-    );
+    expect(find.descendant(of: find.byKey(const Key('logged-1')), matching: find.text('78')), findsOneWidget);
+    expect(statusIn('logged-1'), SetStatus.down);
     // Fixed by hand: the Undo bar for it is gone.
     expect(find.byKey(const Key('just-logged')), findsNothing);
 
