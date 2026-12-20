@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/allapcallapc/hisso/compare/v1.1.0...v1.2.0) (2026-12-20)
+
+
+### Features
+
+* step the weight with - and + right on the set screen ([#26](https://github.com/allapcallapc/hisso/issues/26)) ([2deabc5](https://github.com/allapcallapc/hisso/commit/2deabc5d512b0fedecf16fda90aa246f99bce174))
+* tint set status marks mint (up) and coral (down) ([#28](https://github.com/allapcallapc/hisso/issues/28)) ([aa992cc](https://github.com/allapcallapc/hisso/commit/aa992ccecc920579aeef1c3ed6e715fc930f1e37))
+
 ## [1.1.0](https://github.com/allapcallapc/hisso/compare/v1.0.0...v1.1.0) (2026-12-14)
 
 
