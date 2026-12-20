@@ -20,6 +20,12 @@ class AppColors {
   /// Lavender: the primary accent (filled buttons, the Garmin number).
   static const lavender = Color(0xFFB5B9F0);
 
+  /// Mint: a set logged "up" (next time heavier).
+  static const up = Color(0xFF7FD8BE);
+
+  /// Coral: a set logged "down" (next time lighter).
+  static const down = Color(0xFFF4A68A);
+
   static ThemeData get theme {
     Color mix(double t) => Color.lerp(ink, pine, t)!;
     final scheme = ColorScheme.fromSeed(seedColor: teal, brightness: Brightness.dark).copyWith(
