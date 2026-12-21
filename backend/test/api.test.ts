@@ -555,6 +555,15 @@ describe("rotations", () => {
     expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper C"]);
   });
 
+  test("a rotation goes on from its last logged workout that still exists", async () => {
+    // Upper A, B, C: B is logged last, then deleted. Its session can't be
+    // told apart from any other rotation's, so Upper goes on after Upper A.
+    await logOne("Rot Upper A");
+    await logOne("Rot Upper B");
+    await call("DELETE", `/workouts/${ids["Rot Upper B"]}`);
+    expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper C"]);
+  });
+
   test("a rotation with no workouts has no next one", async () => {
     const res = await call<{ error: string }>("GET", "/plan/next?rotation=Nope");
     expect(res.status).toBe(404);

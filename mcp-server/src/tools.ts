@@ -145,14 +145,27 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Get a workout plan',
       description:
-        'Gets a workout with the suggestion for each exercise (load, the number to type on the Garmin, and how to build it: holding, handleId and pieces - one end for balanced and a pair on handles, one hand for a pair of dumbbells, everything for a stack) and what was done last time. Without workoutId, returns the next workout of the given rotation (e.g. "Upper"; see list_workouts for each workout\'s rotation), or with no rotation either, the next across every workout as one rotation.',
+        'Gets a workout with the suggestion for each exercise (load, the number to type on the Garmin, and how to build it: holding, handleId and pieces - one end for balanced and a pair on handles, one hand for a pair of dumbbells, everything for a stack) and what was done last time. Without workoutId, returns the next workout of the given rotation (e.g. "Upper"; see list_workouts for each workout\'s rotation), Once any workout has a rotation, rotation is required without workoutId (a workout with none is never next).',
       inputSchema: {
         workoutId: z.number().int().optional(),
-        rotation: z.string().max(100).optional().describe('Without workoutId: the rotation to get the next workout of.'),
+        rotation: z.string().min(1).max(100).optional().describe('Without workoutId: the rotation to get the next workout of.'),
       },
       annotations: { readOnlyHint: true },
     },
-    ({ workoutId, rotation }) => run(() => client.getPlan(workoutId, rotation)),
+    ({ workoutId, rotation }) =>
+      run(async () => {
+        // Without a rotation, the backend treats every workout as one
+        // rotation - right only while no workout has one (as the app does).
+        if (workoutId === undefined && rotation === undefined) {
+          const rotations = [...new Set((await client.listWorkouts()).map((w) => w.rotation).filter(Boolean))];
+          if (rotations.length > 0) {
+            throw new Error(
+              `Each rotation has its own next workout: pass rotation, one of ${rotations.map((r) => JSON.stringify(r)).join(', ')}.`,
+            );
+          }
+        }
+        return client.getPlan(workoutId, rotation);
+      }),
   );
 
   server.registerTool(
