@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/allapcallapc/hisso/compare/v1.2.0...v1.3.0) (2026-12-21)
+
+
+### Features
+
+* separate rotations, each with its own next workout ([#30](https://github.com/allapcallapc/hisso/issues/30)) ([37701db](https://github.com/allapcallapc/hisso/commit/37701db876843b80c982c4b1f936bfa9cd945f19))
+
 ## [1.2.0](https://github.com/allapcallapc/hisso/compare/v1.1.0...v1.2.0) (2026-12-20)
 
 
