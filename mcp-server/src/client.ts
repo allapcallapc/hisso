@@ -42,6 +42,8 @@ export interface WorkoutInput {
   notes?: string;
   /** A URL that opens this workout in another app or site; '' = none. */
   link?: string;
+  /** The rotation it belongs to (e.g. "Upper"); '' = none. */
+  rotation?: string;
   exercises: ExerciseInput[];
 }
 
@@ -51,6 +53,7 @@ export interface Workout {
   position: number;
   notes: string;
   link: string;
+  rotation: string;
   exercises: Array<Required<ExerciseInput> & { id: number; position: number }>;
 }
 
@@ -196,11 +199,16 @@ export class HissoClient {
     return this.request('DELETE', `/workouts/${id}`, 'Could not delete the workout.');
   }
 
-  /** A workout's plan (suggested weights), or the next one in the rotation. */
-  getPlan(workoutId?: number): Promise<WorkoutPlan> {
-    return workoutId === undefined
-      ? this.request('GET', '/plan/next', 'Could not load the next workout.')
-      : this.request('GET', `/workouts/${workoutId}/plan`, 'Could not load the workout plan.');
+  /**
+   * A workout's plan (suggested weights), or the next workout: in `rotation`
+   * when given, else across every workout as one rotation.
+   */
+  getPlan(workoutId?: number, rotation?: string): Promise<WorkoutPlan> {
+    if (workoutId !== undefined) {
+      return this.request('GET', `/workouts/${workoutId}/plan`, 'Could not load the workout plan.');
+    }
+    const query = rotation === undefined ? '' : `?${new URLSearchParams({ rotation })}`;
+    return this.request('GET', `/plan/next${query}`, 'Could not load the next workout.');
   }
 
   listLoggedExercises(): Promise<LoggedExercise[]> {

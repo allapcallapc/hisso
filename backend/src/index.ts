@@ -156,8 +156,8 @@ app.post("/workouts", async (c) => {
   try {
     await db.batch([
       db
-        .prepare("insert into workouts (name, position, notes, link) values (?, ?, ?, ?)")
-        .bind(w.name, w.position, w.notes, w.link ?? ""),
+        .prepare("insert into workouts (name, position, notes, link, rotation) values (?, ?, ?, ?, ?)")
+        .bind(w.name, w.position, w.notes, w.link ?? "", w.rotation ?? ""),
       ...exerciseInserts(db, w.name, w.exercises),
     ]);
   } catch (error) {
@@ -184,8 +184,11 @@ app.put("/workouts/:id", async (c) => {
   try {
     await db.batch([
       db
-        .prepare("update workouts set name = ?, position = ?, notes = ?, link = coalesce(?, link) where id = ?")
-        .bind(w.name, w.position, w.notes, w.link, id),
+        .prepare(
+          `update workouts set name = ?, position = ?, notes = ?, link = coalesce(?, link),
+           rotation = coalesce(?, rotation) where id = ?`,
+        )
+        .bind(w.name, w.position, w.notes, w.link, w.rotation, id),
       db.prepare("delete from workout_exercises where workout_id = ?").bind(id),
       ...exerciseInserts(db, w.name, w.exercises),
     ]);
@@ -237,24 +240,41 @@ app.get("/workouts/:id/plan", async (c) => {
 
 // The next workout in the rotation: the one after the last workout that
 // actually got sets logged (opening a workout and backing out doesn't count).
+// `?rotation=Upper` keeps to the workouts of that rotation ('' = the
+// unlabelled ones), so each rotation advances on its own however they're
+// interleaved; without it, every workout is one rotation.
 app.get("/plan/next", async (c) => {
   const db = c.env.DB;
+  const raw = c.req.query("rotation");
+  const rotation = raw === undefined ? null : raw.trim();
+  const logged = "exists (select 1 from set_logs l where l.session_id = s.id)";
+  const order = "order by s.started_at desc, s.id desc limit 1";
+  const idsQuery = db.prepare(
+    `select id from workouts ${rotation === null ? "" : "where rotation = ?"}
+     order by position, name collate nocase, id`,
+  );
+  // A rotation's last session must be of one of its workouts (still
+  // existing); without one, a deleted workout's session restarts the list.
+  const lastQuery =
+    rotation === null
+      ? db.prepare(`select s.workout_id from sessions s where ${logged} ${order}`)
+      : db
+          .prepare(
+            `select s.workout_id from sessions s join workouts w on w.id = s.workout_id
+             where w.rotation = ? and ${logged} ${order}`,
+          )
+          .bind(rotation);
   const [{ results: ids }, last] = await Promise.all([
-    db.prepare("select id from workouts order by position, name collate nocase, id").all<{ id: number }>(),
-    db
-      .prepare(
-        `select s.workout_id from sessions s
-         where exists (select 1 from set_logs l where l.session_id = s.id)
-         order by s.started_at desc, s.id desc limit 1`,
-      )
-      .first<{ workout_id: number | null }>(),
+    (rotation === null ? idsQuery : idsQuery.bind(rotation)).all<{ id: number }>(),
+    lastQuery.first<{ workout_id: number | null }>(),
   ]);
   const nextId = nextWorkoutId(
     ids.map((r: { id: number }) => r.id),
     last?.workout_id ?? null,
   );
   const plan = nextId === null ? null : await buildPlan(db, nextId, null);
-  return plan ? c.json(plan) : c.json({ error: "No workouts yet." }, 404);
+  if (plan) return c.json(plan);
+  return c.json({ error: rotation === null ? "No workouts yet." : "No workouts in this rotation." }, 404);
 });
 
 // ----------------------------------------------------------------- sessions

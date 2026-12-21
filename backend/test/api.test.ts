@@ -53,6 +53,7 @@ interface Workout {
   name: string;
   position: number;
   link: string;
+  rotation: string;
   exercises: { id: number; name: string; holding: string; equipmentId: number | null; garminCount: number }[];
 }
 
@@ -498,5 +499,74 @@ describe("sets held another way, or typed by hand", () => {
     const [goblet, fly] = plan.data.exercises;
     expect(goblet.suggestion).toEqual({ load: 22, garmin: 22, holding: "stack", handleId: null, pieces: [12, 10] });
     expect(fly.suggestion).toMatchObject({ load: 18, holding: "pair", pieces: null });
+  });
+});
+
+describe("rotations", () => {
+  const ids: Record<string, number> = {};
+  const next = async (rotation: string) =>
+    call<Plan>("GET", `/plan/next?rotation=${encodeURIComponent(rotation)}`);
+  const logOne = async (name: string) => {
+    const sid = (await call<{ id: number }>("POST", "/sessions", { workoutId: ids[name] })).data.id;
+    await call("PUT", `/sessions/${sid}/sets`, { exerciseName: `${name} lift`, setNumber: 1, load: 0, status: "keep" });
+  };
+
+  beforeAll(async () => {
+    for (const [name, rotation, position] of [
+      ["Rot Lower A", "Rot Lower", 10],
+      ["Rot Lower B", "Rot Lower", 11],
+      ["Rot Upper A", "Rot Upper", 20],
+      ["Rot Upper B", "Rot Upper", 21],
+      ["Rot Upper C", "Rot Upper", 22],
+    ] as const) {
+      ids[name] = (await call<Workout>("POST", "/workouts", { name, rotation, position, exercises: [] })).data.id;
+    }
+  });
+
+  test("keeps a workout's rotation, trimmed; an update without one keeps it", async () => {
+    const created = await call<Workout>("POST", "/workouts", { name: "Rot label", rotation: "  Legs ", exercises: [] });
+    expect(created.data.rotation).toBe("Legs");
+    const kept = await call<Workout>("PUT", `/workouts/${created.data.id}`, { name: "Rot label", exercises: [] });
+    expect(kept.data.rotation).toBe("Legs");
+    const cleared = await call<Workout>("PUT", `/workouts/${created.data.id}`, { name: "Rot label", rotation: "", exercises: [] });
+    expect(cleared.data.rotation).toBe("");
+    expect((await call<Workout>("POST", "/workouts", { name: "Rot none", exercises: [] })).data.rotation).toBe("");
+    for (const rotation of [7, "x".repeat(101)]) {
+      expect((await call("POST", "/workouts", { name: "Rot bad", rotation, exercises: [] })).status).toBe(400);
+    }
+    await call("DELETE", `/workouts/${created.data.id}`);
+  });
+
+  test("each rotation advances on its own: lower, upper, upper", async () => {
+    expect((await next("Rot Lower")).data.workout.id).toBe(ids["Rot Lower A"]);
+    expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper A"]);
+
+    await logOne("Rot Lower A");
+    expect((await next("Rot Lower")).data.workout.id).toBe(ids["Rot Lower B"]);
+    expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper A"]);
+
+    await logOne("Rot Upper A");
+    await logOne("Rot Upper B");
+    expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper C"]);
+    expect((await next("Rot Lower")).data.workout.id).toBe(ids["Rot Lower B"]);
+
+    await logOne("Rot Lower B");
+    expect((await next("Rot Lower")).data.workout.id).toBe(ids["Rot Lower A"]);
+    expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper C"]);
+  });
+
+  test("a rotation goes on from its last logged workout that still exists", async () => {
+    // Upper A, B, C: B is logged last, then deleted. Its session can't be
+    // told apart from any other rotation's, so Upper goes on after Upper A.
+    await logOne("Rot Upper A");
+    await logOne("Rot Upper B");
+    await call("DELETE", `/workouts/${ids["Rot Upper B"]}`);
+    expect((await next("Rot Upper")).data.workout.id).toBe(ids["Rot Upper C"]);
+  });
+
+  test("a rotation with no workouts has no next one", async () => {
+    const res = await call<{ error: string }>("GET", "/plan/next?rotation=Nope");
+    expect(res.status).toBe(404);
+    expect(res.data.error).toMatch(/rotation/);
   });
 });

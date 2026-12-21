@@ -79,6 +79,8 @@ describe('Hisso MCP tools', () => {
     const link = 'https://connect.garmin.com/modern/workout/123';
     await client.callTool({ name: 'save_workout', arguments: { name: 'Upper A', link, exercises: [] } });
     expect(calls[0].body).toEqual({ name: 'Upper A', link, exercises: [] });
+    await client.callTool({ name: 'save_workout', arguments: { id: 4, name: 'Upper A', rotation: 'Upper', exercises: [] } });
+    expect(calls[1]).toMatchObject({ method: 'PUT', path: '/workouts/4', body: { name: 'Upper A', rotation: 'Upper', exercises: [] } });
   });
 
   it('save_equipment rejects an unknown kind before reaching the backend', async () => {
@@ -100,13 +102,16 @@ describe('Hisso MCP tools', () => {
     const plan = await client.callTool({ name: 'get_workout_plan', arguments: {} });
     expect(JSON.parse(textOf(plan))).toMatchObject({ workout: { name: 'Upper A' } });
     await client.callTool({ name: 'get_workout_plan', arguments: { workoutId: 2 } });
+    await client.callTool({ name: 'get_workout_plan', arguments: { rotation: 'Lower' } });
     await client.callTool({ name: 'list_equipment', arguments: {} });
     await client.callTool({ name: 'list_workouts', arguments: {} });
     await client.callTool({ name: 'list_logged_exercises', arguments: {} });
     await client.callTool({ name: 'get_exercise_history', arguments: { exercise: 'Squat', limit: 3 } });
     expect(calls.map((c) => c.path)).toEqual([
+      '/workouts',
       '/plan/next',
       '/workouts/2/plan',
+      '/plan/next?rotation=Lower',
       '/equipment',
       '/workouts',
       '/history/exercises',
@@ -128,5 +133,24 @@ describe('Hisso MCP tools', () => {
     const result = await failing.callTool({ name: 'list_equipment', arguments: {} });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('network down');
+  });
+
+  it('get_workout_plan asks for a rotation once workouts have them', async () => {
+    const workouts = [
+      { id: 1, name: 'Lower A', rotation: 'Lower' },
+      { id: 2, name: 'Mobility', rotation: '' },
+      { id: 3, name: 'Upper A', rotation: 'Upper' },
+      { id: 4, name: 'Upper B', rotation: 'Upper' },
+    ];
+    client = await connect((async (url: string | URL) => {
+      calls.push({ method: 'GET', path: new URL(String(url)).pathname, body: undefined });
+      return jsonResponse(workouts);
+    }) as unknown as typeof fetch);
+    const result = await client.callTool({ name: 'get_workout_plan', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('pass rotation, one of "Lower", "Upper"');
+    expect(calls.map((c) => c.path)).toEqual(['/workouts']);
+    const empty = await client.callTool({ name: 'get_workout_plan', arguments: { rotation: '' } });
+    expect(empty.isError).toBe(true);
   });
 });

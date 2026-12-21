@@ -101,12 +101,13 @@ Map<String, Object?> planJson({int workoutId = 1, String name = 'Upper A', Strin
       'equipment': equipmentJson,
     };
 
-Map<String, Object?> workoutJson({int id = 1, String name = 'Upper A', String link = ''}) => {
+Map<String, Object?> workoutJson({int id = 1, String name = 'Upper A', String link = '', String rotation = ''}) => {
       'id': id,
       'name': name,
       'position': 0,
       'notes': '',
       'link': link,
+      'rotation': rotation,
       'exercises': [
         {'id': 10, 'position': 0, 'name': 'Squat', 'sets': 2},
       ],
