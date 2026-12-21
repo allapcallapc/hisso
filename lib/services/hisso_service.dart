@@ -115,10 +115,11 @@ class HissoService {
     return WorkoutPlan.fromJson(json as Map<String, dynamic>);
   }
 
-  /// The next workout in the rotation, or null when there are no workouts.
-  Future<WorkoutPlan?> getNextPlan() async {
+  /// The next workout of [rotation] (null = every workout as one
+  /// rotation), or null when it has no workouts.
+  Future<WorkoutPlan?> getNextPlan({String? rotation}) async {
     final json = await _send('GET', '/plan/next', 'Could not load the next workout.',
-        ok: const {200, 404});
+        query: rotation == null ? null : {'rotation': rotation}, ok: const {200, 404});
     final map = json as Map<String, dynamic>;
     return map.containsKey('workout') ? WorkoutPlan.fromJson(map) : null;
   }

@@ -101,10 +101,10 @@ itself is reachable, same check the connect screen and backend both use.
 | `list_equipment` | `GET /equipment` | |
 | `save_equipment` | `POST /equipment`, `PUT /equipment/:id` | Creates, or replaces when `id` is given. |
 | `delete_equipment` | `DELETE /equipment/:id` | Exercises and logged sets on a deleted handle keep existing, without it. |
-| `list_workouts` | `GET /workouts` | Rotation order. |
-| `save_workout` | `POST /workouts`, `PUT /workouts/:id` | Copies a Garmin workout in; replacing keeps history. |
+| `list_workouts` | `GET /workouts` | Rotation order; each workout's `rotation` label. |
+| `save_workout` | `POST /workouts`, `PUT /workouts/:id` | Copies a Garmin workout in, with its rotation (e.g. Upper/Lower); replacing keeps history. |
 | `delete_workout` | `DELETE /workouts/:id` | History is kept. |
-| `get_workout_plan` | `GET /workouts/:id/plan`, `GET /plan/next` | Suggested loads; the next workout without an id. |
+| `get_workout_plan` | `GET /workouts/:id/plan`, `GET /plan/next?rotation=` | Suggested loads; the next workout (of a rotation) without an id. |
 | `list_logged_exercises` | `GET /history/exercises` | |
 | `get_exercise_history` | `GET /history?exercise=` | Newest first. |
 

@@ -14,8 +14,8 @@ import 'equipment_screen.dart';
 import 'history_screen.dart';
 import 'workout_screen.dart';
 
-/// The next workout in the rotation, front and center, with every other
-/// workout below it. Workouts are mirrored from Garmin Connect by Claude
+/// The next workout of each rotation (e.g. Upper and Lower), front and
+/// center, with every workout below it. Workouts are mirrored from Garmin Connect by Claude
 /// (MCP server), so they're read-only here.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -46,7 +46,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final _activeWorkout = ActiveWorkoutStore();
 
-  WorkoutPlan? _next;
+  /// The next workout of each rotation (see [nextRotations]); a null
+  /// rotation = every workout as one rotation.
+  List<({String? rotation, WorkoutPlan plan})> _next = const [];
   List<Workout> _workouts = const [];
 
   /// A workout left open (paused, or the app was closed mid-workout).
@@ -86,12 +88,16 @@ class _HomeScreenState extends State<HomeScreen> {
       _error = null;
     });
     try {
-      final results = await Future.wait([_service.getNextPlan(), _service.listWorkouts()]);
+      final workouts = await _service.listWorkouts();
+      final rotations = nextRotations(workouts);
+      final plans = await Future.wait(rotations.map((r) => _service.getNextPlan(rotation: r)));
       final open = await _activeWorkout.entry();
       if (!mounted) return;
-      final workouts = results[1] as List<Workout>;
       setState(() {
-        _next = results[0] as WorkoutPlan?;
+        _next = [
+          for (final (i, plan) in plans.indexed)
+            if (plan != null) (rotation: rotations[i], plan: plan),
+        ];
         _workouts = workouts;
         // Only a workout that still exists.
         _open = open != null && workouts.any((w) => w.id == open.workoutId) ? open : null;
@@ -171,7 +177,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-    final next = _next;
     final open = _open;
     return RefreshIndicator(
       onRefresh: _load,
@@ -185,7 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onResume: () => _startWorkout(open.workoutId),
               onEnd: _endOpenWorkout,
             )
-          else if (next == null)
+          else if (_next.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 48),
               child: Text(
@@ -194,7 +199,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             )
           else
-            _NextWorkoutCard(plan: next, onStart: () => _startWorkout(next.workout.id)),
+            for (final (i, next) in _next.indexed) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _NextWorkoutCard(
+                rotation: next.rotation,
+                plan: next.plan,
+                onStart: () => _startWorkout(next.plan.workout.id),
+              ),
+            ],
           if (_workouts.isNotEmpty) ...[
             const SizedBox(height: 24),
             Text('All workouts', style: Theme.of(context).textTheme.titleMedium),
@@ -203,7 +215,10 @@ class _HomeScreenState extends State<HomeScreen> {
               Card(
                 child: ListTile(
                   title: Text(w.name),
-                  subtitle: Text('${w.exercises.length} exercises'),
+                  subtitle: Text([
+                    if (w.rotation.isNotEmpty) w.rotation,
+                    '${w.exercises.length} exercises',
+                  ].join(' · ')),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -222,8 +237,10 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _NextWorkoutCard extends StatelessWidget {
-  const _NextWorkoutCard({required this.plan, required this.onStart});
+  const _NextWorkoutCard({required this.rotation, required this.plan, required this.onStart});
 
+  /// Null = every workout is one rotation.
+  final String? rotation;
   final WorkoutPlan plan;
   final VoidCallback onStart;
 
@@ -236,7 +253,7 @@ class _NextWorkoutCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Next workout', style: theme.textTheme.labelLarge),
+            Text(rotation == null ? 'Next workout' : 'Next · $rotation', style: theme.textTheme.labelLarge),
             const SizedBox(height: 4),
             Row(
               children: [

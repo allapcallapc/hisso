@@ -74,6 +74,16 @@ void main() {
     expect(started.logged['Squat']?[2]?.load, 78);
   });
 
+  test('getNextPlan asks for a rotation only when given one', () async {
+    final service = serviceWith((_) => http.Response(jsonEncode(planJson()), 200));
+    await service.getNextPlan();
+    await service.getNextPlan(rotation: 'Upper body');
+    expect(requests.map((r) => r.url.toString()), [
+      'https://example.com/plan/next',
+      'https://example.com/plan/next?rotation=Upper+body',
+    ]);
+  });
+
   test('getNextPlan is null when there are no workouts', () async {
     final service = serviceWith((_) => http.Response(jsonEncode({'error': 'No workouts yet.'}), 404));
     expect(await service.getNextPlan(), isNull);

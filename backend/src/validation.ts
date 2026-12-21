@@ -49,6 +49,20 @@ function parseLink(raw: unknown): Parsed<string | null> {
   return text;
 }
 
+/**
+ * A rotation label (e.g. "Upper"), matched exactly once trimmed; "" = none,
+ * and null = not given (an update then keeps the stored rotation).
+ */
+export function parseRotation(raw: unknown): Parsed<string | null> {
+  if (raw === undefined || raw === null) return ok(null);
+  if (typeof raw !== "string") return fail("rotation must be text.");
+  const rotation = raw.trim();
+  if (rotation.length > MAX_NAME_LENGTH) {
+    return fail(`rotation must be at most ${MAX_NAME_LENGTH} characters.`);
+  }
+  return ok(rotation);
+}
+
 export interface EquipmentInput {
   kind: ItemKind;
   name: string;
@@ -106,6 +120,8 @@ export interface WorkoutInput {
   notes: string;
   /** null = not given: a new workout gets none, an update keeps its link. */
   link: string | null;
+  /** null = not given: a new workout gets none, an update keeps its rotation. */
+  rotation: string | null;
   exercises: ExerciseInput[];
 }
 
@@ -164,6 +180,8 @@ export function parseWorkout(body: unknown): Parsed<WorkoutInput> {
   if (!notes.ok) return notes;
   const link = parseLink(body.link);
   if (!link.ok) return link;
+  const rotation = parseRotation(body.rotation);
+  if (!rotation.ok) return rotation;
   if (!Array.isArray(body.exercises)) return fail("exercises must be a list.");
   if (body.exercises.length > 50) return fail("At most 50 exercises per workout.");
   const exercises: ExerciseInput[] = [];
@@ -172,7 +190,7 @@ export function parseWorkout(body: unknown): Parsed<WorkoutInput> {
     if (!parsed.ok) return parsed;
     exercises.push(parsed.value);
   }
-  return ok({ name: name.value, position, notes: notes.value, link: link.value, exercises });
+  return ok({ name: name.value, position, notes: notes.value, link: link.value, rotation: rotation.value, exercises });
 }
 
 export interface SetInput {

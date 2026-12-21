@@ -156,8 +156,15 @@ Garmin and how to build it.
   own scheme, '' = none) that opens it elsewhere - e.g. its Garmin Connect
   page. Deliberately not Garmin-specific; the app shows it as an
   "open" button (`lib/widgets/workout_link_button.dart`).
-- **Rotation**: `GET /plan/next` = the workout after the last one that got
-  sets logged, in `position` order.
+- **Rotations**: `GET /plan/next` = the workout after the last one that got
+  sets logged, in `position` order. A workout can belong to a named
+  rotation (`workouts.rotation`, e.g. "Upper"/"Lower", '' = none);
+  `?rotation=Upper` keeps to that rotation's workouts, so each rotation
+  advances on its own however they're interleaved (lower-upper-upper).
+  The home screen shows one "Next" card per rotation
+  (`nextRotations` in `lib/models/workout.dart`). Once any workout has a
+  rotation, one with none is outside the rotations (startable, never
+  next); until then every workout is one rotation (no `?rotation`).
 - The build math exists twice on purpose: `backend/src/loads.ts`
   (suggestions) and `lib/utils/loads.dart` (the set editor,
   `lib/widgets/load_editor.dart`, steps and builds sets on the phone). Keep

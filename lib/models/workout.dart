@@ -54,6 +54,7 @@ class Workout {
     this.position = 0,
     this.notes = '',
     this.link = '',
+    this.rotation = '',
     this.exercises = const [],
   });
 
@@ -65,6 +66,10 @@ class Workout {
   /// A URL that opens this workout in another app or site (e.g. Garmin
   /// Connect); '' = none. See WorkoutLinkButton.
   final String link;
+
+  /// The rotation it belongs to (e.g. "Upper"); '' = none. Each rotation
+  /// has its own next workout - see [nextRotations].
+  final String rotation;
   final List<WorkoutExercise> exercises;
 
   factory Workout.fromJson(Map<String, dynamic> json) => Workout(
@@ -73,8 +78,23 @@ class Workout {
         position: (json['position'] as num?)?.toInt() ?? 0,
         notes: (json['notes'] as String?) ?? '',
         link: (json['link'] as String?) ?? '',
+        rotation: (json['rotation'] as String?) ?? '',
         exercises: ((json['exercises'] as List?) ?? const [])
             .map((e) => WorkoutExercise.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
+}
+
+/// The rotations that get a next workout, in the order of their first
+/// workout ([workouts] in rotation order). Once any workout has a rotation,
+/// a workout with none is outside the rotations (startable, never next);
+/// until then, every workout is one rotation: `[null]`, the backend's
+/// plain "next workout". Empty when there are no workouts.
+List<String?> nextRotations(List<Workout> workouts) {
+  final rotations = <String>[];
+  for (final w in workouts) {
+    if (w.rotation.isNotEmpty && !rotations.contains(w.rotation)) rotations.add(w.rotation);
+  }
+  if (rotations.isNotEmpty) return rotations;
+  return workouts.isEmpty ? const [] : const [null];
 }

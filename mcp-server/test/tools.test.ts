@@ -79,6 +79,8 @@ describe('Hisso MCP tools', () => {
     const link = 'https://connect.garmin.com/modern/workout/123';
     await client.callTool({ name: 'save_workout', arguments: { name: 'Upper A', link, exercises: [] } });
     expect(calls[0].body).toEqual({ name: 'Upper A', link, exercises: [] });
+    await client.callTool({ name: 'save_workout', arguments: { id: 4, name: 'Upper A', rotation: 'Upper', exercises: [] } });
+    expect(calls[1]).toMatchObject({ method: 'PUT', path: '/workouts/4', body: { name: 'Upper A', rotation: 'Upper', exercises: [] } });
   });
 
   it('save_equipment rejects an unknown kind before reaching the backend', async () => {
@@ -100,6 +102,7 @@ describe('Hisso MCP tools', () => {
     const plan = await client.callTool({ name: 'get_workout_plan', arguments: {} });
     expect(JSON.parse(textOf(plan))).toMatchObject({ workout: { name: 'Upper A' } });
     await client.callTool({ name: 'get_workout_plan', arguments: { workoutId: 2 } });
+    await client.callTool({ name: 'get_workout_plan', arguments: { rotation: 'Lower' } });
     await client.callTool({ name: 'list_equipment', arguments: {} });
     await client.callTool({ name: 'list_workouts', arguments: {} });
     await client.callTool({ name: 'list_logged_exercises', arguments: {} });
@@ -107,6 +110,7 @@ describe('Hisso MCP tools', () => {
     expect(calls.map((c) => c.path)).toEqual([
       '/plan/next',
       '/workouts/2/plan',
+      '/plan/next?rotation=Lower',
       '/equipment',
       '/workouts',
       '/history/exercises',

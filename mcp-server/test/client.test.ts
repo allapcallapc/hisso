@@ -59,7 +59,12 @@ describe('HissoClient', () => {
     const { client, calls } = clientWith(() => jsonResponse({ workout: {}, exercises: [] }));
     await client.getPlan();
     await client.getPlan(4);
-    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/plan/next', '/workouts/4/plan']);
+    await client.getPlan(undefined, 'Upper body');
+    expect(calls.map((c) => new URL(c.url).pathname + new URL(c.url).search)).toEqual([
+      '/plan/next',
+      '/workouts/4/plan',
+      '/plan/next?rotation=Upper+body',
+    ]);
   });
 
   it('history encodes the exercise name and optional limit', async () => {

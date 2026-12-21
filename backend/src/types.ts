@@ -26,6 +26,8 @@ export interface Workout {
   notes: string;
   /** A URL that opens this workout elsewhere (e.g. Garmin Connect); '' = none. */
   link: string;
+  /** The rotation it belongs to (e.g. "Upper"); '' = none. Each rotation has its own next workout. */
+  rotation: string;
   exercises: WorkoutExercise[];
 }
 

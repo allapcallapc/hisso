@@ -107,7 +107,14 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
       inputSchema: {
         id: z.number().int().optional().describe('Workout to replace; omit to add new.'),
         name: z.string().min(1).max(100).describe('Workout name as in Garmin, e.g. "Upper A".'),
-        position: z.number().int().optional().describe('Order in the rotation (lower comes first).'),
+        position: z.number().int().optional().describe('Order in its rotation (lower comes first).'),
+        rotation: z
+          .string()
+          .max(100)
+          .optional()
+          .describe(
+            'The rotation it belongs to, e.g. "Upper" or "Lower": each rotation has its own next workout, so rotations can be done in any order (e.g. lower, upper, upper). Use the same spelling for every workout of a rotation (see list_workouts). Once any workout has a rotation, one with none ("") is outside the rotations: startable any time, never suggested as next. Omit to keep the current rotation (none for a new workout); "" removes it.',
+          ),
         notes: z.string().max(1000).optional(),
         link: z
           .string()
@@ -138,11 +145,14 @@ export function registerHissoTools(server: McpServer, client: HissoClient): void
     {
       title: 'Get a workout plan',
       description:
-        'Gets a workout with the suggestion for each exercise (load, the number to type on the Garmin, and how to build it: holding, handleId and pieces - one end for balanced and a pair on handles, one hand for a pair of dumbbells, everything for a stack) and what was done last time. Without workoutId, returns the next workout in the rotation.',
-      inputSchema: { workoutId: z.number().int().optional() },
+        'Gets a workout with the suggestion for each exercise (load, the number to type on the Garmin, and how to build it: holding, handleId and pieces - one end for balanced and a pair on handles, one hand for a pair of dumbbells, everything for a stack) and what was done last time. Without workoutId, returns the next workout of the given rotation (e.g. "Upper"; see list_workouts for each workout\'s rotation), or with no rotation either, the next across every workout as one rotation.',
+      inputSchema: {
+        workoutId: z.number().int().optional(),
+        rotation: z.string().max(100).optional().describe('Without workoutId: the rotation to get the next workout of.'),
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ workoutId }) => run(() => client.getPlan(workoutId)),
+    ({ workoutId, rotation }) => run(() => client.getPlan(workoutId, rotation)),
   );
 
   server.registerTool(

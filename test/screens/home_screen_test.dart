@@ -55,6 +55,43 @@ void main() {
     expect(find.text('Squat · Curl · Air Squat'), findsOneWidget);
   });
 
+  testWidgets('shows the next workout of each rotation; a workout outside them is never next', (tester) async {
+    final asked = <String?>[];
+    await pumpHome(tester, (r) {
+      if (r.url.path == '/plan/next') {
+        final rotation = r.url.queryParameters['rotation'];
+        asked.add(rotation);
+        return http.Response(
+            jsonEncode(rotation == 'Lower' ? planJson(workoutId: 3, name: 'Lower A') : planJson(name: 'Upper A')),
+            200);
+      }
+      if (r.url.path == '/workouts') {
+        return http.Response(
+            jsonEncode([
+              workoutJson(name: 'Upper A', rotation: 'Upper'),
+              workoutJson(id: 2, name: 'Mobility'),
+              workoutJson(id: 3, name: 'Lower A', rotation: 'Lower'),
+            ]),
+            200);
+      }
+      return http.Response('[]', 200);
+    });
+
+    // In the order of each rotation's first workout; no card for Mobility.
+    expect(asked, ['Upper', 'Lower']);
+    expect(find.text('Next workout'), findsNothing);
+    expect(find.text('Next · Upper'), findsOneWidget);
+    expect(find.text('Next · Lower'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Next · Upper')).dy,
+      lessThan(tester.getTopLeft(find.text('Next · Lower')).dy),
+    );
+    expect(find.widgetWithText(FilledButton, 'Start'), findsNWidgets(2));
+    await tester.scrollUntilVisible(find.text('Mobility'), 200);
+    expect(find.text('Upper · 1 exercises'), findsOneWidget);
+    expect(find.text('1 exercises'), findsOneWidget);
+  });
+
   testWidgets('shows a link button only for workouts that have a link', (tester) async {
     await pumpHome(
       tester,
